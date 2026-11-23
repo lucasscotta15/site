@@ -257,10 +257,10 @@ function showResult(scroll){
   const sh=shown(),ok=sh.filter(q=>st.ans[q.id]===q.c).length,p=Math.round(ok/sh.length*100);
   const m=p>=90?'Excelente! Você mandou muito bem.':p>=70?'Muito bom! Confira as que errou.':p>=50?'Bom começo. Vamos revisar as erradas.':'Vamos estudar mais um pouco e tentar de novo.';
   const groups=DATA.map((s,si)=>({s,si})).filter(x=>st.mode==='all'||x.s.av===st.mode).map(({s,si})=>{const qs=Q.filter(q=>q.si===si),k=qs.filter(q=>st.ans[q.id]===q.c).length;return `<div class="row"><span>${s.av} · ${s.sub}</span><span class="t"><i style="width:${k/qs.length*100}%"></i></span><span class="v">${k}/${qs.length}</span></div>`}).join('');
-  $('result').innerHTML=`<div class="score"><strong>${ok}/${sh.length}</strong><span>${p}% de acertos</span></div><p class="msg">${m}</p><div class="rows">${groups}</div><div class="acts"><button class="btn ghost" id="onlyErr">Mostrar só as erradas</button><button class="btn" id="redo">Refazer</button> <button class="btn" id="btnCsv" style="margin-left:8px">Baixar resultado (CSV)</button> <button class="btn" id="btnMail" style="margin-left:8px">Enviar por e-mail</button></div>`;
+  $('result').innerHTML=`<div class="score"><strong>${ok}/${sh.length}</strong><span>${p}% de acertos</span></div><p class="msg">${m}</p><div class="rows">${groups}</div><div class="acts"><button class="btn ghost" id="onlyErr">Mostrar só as erradas</button><button class="btn" id="redo">Refazer</button> <button class="btn" id="btnCsv" style="margin-left:8px">Baixar resultado (CSV)</button> <button class="btn" id="btnMail" style="margin-left:8px">Enviar por e-mail</button> <button class="btn pri" id="btnPdf" style="margin-left:8px">Salvar em PDF</button></div>`;
   $('result').className='on';
   $('onlyErr').onclick=e=>{const on=e.target.dataset.on!=='1';e.target.dataset.on=on?'1':'0';e.target.textContent=on?'Mostrar todas':'Mostrar só as erradas';document.querySelectorAll('.q.ok').forEach(c=>c.classList.toggle('hide',on))};
-  $('redo').onclick=redo;var _b1=document.getElementById('btnCsv');if(_b1)_b1.onclick=exportarCSV;var _b2=document.getElementById('btnMail');if(_b2)_b2.onclick=enviarPorEmail;
+  $('redo').onclick=redo;var _b1=document.getElementById('btnCsv');if(_b1)_b1.onclick=exportarCSV;var _b2=document.getElementById('btnMail');if(_b2)_b2.onclick=enviarPorEmail;var _b3=document.getElementById('btnPdf');if(_b3)_b3.onclick=gerarPDF;
   if(scroll)$('result').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
 }
 
@@ -297,6 +297,70 @@ function enviarPorEmail(){
   const corpo=textoResultado();
   const assunto='Simulado '+d.titulo+' — '+d.porcentagem+'% ('+d.acertos+'/'+d.total+')';
   location.href='mailto:?subject='+encodeURIComponent(assunto)+'&body='+encodeURIComponent(corpo);
+}
+
+
+function gerarPDF(){
+  const d=dadosResultado();
+  const sh=shown();
+  const LET=['A','B','C','D','E'];
+  let corpo='';
+  const secs=DATA.map((s,si)=>({s,si})).filter(x=>st.mode==='all'||x.s.av===st.mode);
+  secs.forEach(({s,si})=>{
+    const qs=Q.filter(q=>q.si===si);
+    corpo+='<h2>'+s.av+' &middot; '+esc(s.sub)+'</h2>';
+    qs.forEach((q,n)=>{
+      const a=st.ans[q.id];
+      const acertou=a===q.c;
+      const marcada=a===undefined?'<em>em branco</em>':LET[a]+') '+esc(q.o[a]);
+      const correta=LET[q.c]+') '+esc(q.o[q.c]);
+      corpo+='<div class="q '+(acertou?'ok':'er')+'">'
+        +'<div class="qt"><b>'+(n+1)+'.</b> '+esc(q.t)+'</div>'
+        +(q.x?'<div class="txt">'+esc(q.x)+'</div>':'')
+        +'<div class="al"><span><b>Sua resposta:</b> '+marcada+'</span> '
+        +(acertou?'<span class="c ok">&#10003; correta</span>'
+                 :'<span class="c er">&#10007; errada</span>')
+        +'</div>'
+        +(!acertou?'<div class="al"><span><b>Resposta correta:</b> '+correta+'</span></div>':'')
+        +'</div>';
+    });
+  });
+  const resumo=d.porDisciplina.map(x=>'<tr><td>'+x.etapa+' &middot; '+esc(x.disciplina)+'</td><td>'+x.acertos+'/'+x.total+'</td><td>'+x.nota+'%</td></tr>').join('');
+  const html='<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Simulado '+esc(d.titulo)+'</title>'
+    +'<style>'
+    +'body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:26px;font-size:12pt;line-height:1.45}'
+    +'h1{font-size:17pt;margin:0 0 4px}'
+    +'h2{font-size:13pt;margin:20px 0 8px;border-bottom:1.5px solid #333;padding-bottom:3px;page-break-after:avoid}'
+    +'.meta{color:#444;font-size:10.5pt;margin-bottom:14px}'
+    +'table{border-collapse:collapse;margin:8px 0 16px;width:100%}'
+    +'td,th{border:1px solid #999;padding:4px 7px;font-size:10.5pt;text-align:left}'
+    +'th{background:#eee}'
+    +'.q{margin:0 0 11px;padding:7px 9px;border-left:3px solid #999;page-break-inside:avoid}'
+    +'.q.ok{border-left-color:#2e7d32;background:#f3faf3}'
+    +'.q.er{border-left-color:#c62828;background:#fdf5f5}'
+    +'.qt{font-weight:bold;margin-bottom:3px}'
+    +'.txt{font-style:italic;color:#333;margin:3px 0 5px;font-size:10.5pt}'
+    +'.al{font-size:10.5pt;margin-top:2px}'
+    +'.c{font-weight:bold}.c.ok{color:#2e7d32}.c.er{color:#c62828}'
+    +'.total{font-size:13pt;font-weight:bold;margin:12px 0}'
+    +'@media print{.noprint{display:none}body{margin:12mm}}'
+    +'</style></head><body>'
+    +'<div class="noprint" style="margin-bottom:16px;padding:10px;background:#eef4ff;border:1px solid #9bb8e6;border-radius:6px;font-size:10.5pt">'
+    +'Para salvar em PDF: <b>Ctrl+P</b> (ou &#8984;+P no Mac) &rarr; Destino: <b>Salvar como PDF</b> &rarr; Salvar.'
+    +'</div>'
+    +'<h1>Simulado &middot; '+esc(d.titulo)+'</h1>'
+    +'<div class="meta">Data: '+d.data.split('-').reverse().join('/')+' &middot; Etapa: '+esc(d.etapa)
+    +' &middot; <b>'+d.acertos+' de '+d.total+' ('+d.porcentagem+'%)</b></div>'
+    +'<h2>Resumo por disciplina</h2>'
+    +'<table><tr><th>Disciplina</th><th>Acertos</th><th>Nota</th></tr>'+resumo+'</table>'
+    +'<h2 style="page-break-before:always">Gabarito comentado &mdash; suas respostas</h2>'
+    +corpo
+    +'<p style="margin-top:18px;font-size:9.5pt;color:#666">Gerado pelo simulado online do Prof. Lucas Scotta.</p>'
+    +'</body></html>';
+  const w=window.open('','_blank');
+  if(!w){alert('O navegador bloqueou a janela. Permita pop-ups para este site.');return}
+  w.document.open();w.document.write(html);w.document.close();
+  setTimeout(()=>{try{w.focus();w.print()}catch(e){}},450);
 }
 
 function redo(){st.ans={};st.sent=false;save();$('warn').className='';render();window.scrollTo(0,0)}
