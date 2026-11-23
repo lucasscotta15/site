@@ -15,7 +15,6 @@
     '          <a href="ensino-informatica.html"><i class="fas fa-laptop"></i> Informática</a>',
     '          <div style="border-top:1px solid rgba(255,255,255,0.1);margin:4px 0;"></div>',
     '          <a href="ferramentas.html"><i class="fas fa-tools"></i> Ferramentas</a>',
-    '          <a href="simulados.html"><i class="fas fa-clipboard-check"></i> Simulados</a>',
     '        </div>',
     '      </div>',
     '      <a href="index.html#contato">Contato</a>',
