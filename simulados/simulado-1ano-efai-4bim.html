@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulado 1º ano</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday, for a 6-year-old and a parent beside them
+   IDEA the Bernoulli workbook page: lilac band, big friendly letters, answer bubbles to fill
+   PICTURE the quiz itself; after sending, a big score with a bar per subject
+   COLOUR white ground, Bernoulli lilac field, sunny yellow accent, green/red for right/wrong
+   TYPE Nunito 900 titles + Nunito text
+   LAYOUT one calm column; sticky progress bar with the send button; stacks the same on a phone */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#15101f);--ink:light-dark(#1d1530,#f3eefb);--soft:light-dark(#f4effb,#211a30);--line:light-dark(#ddd2ee,#3a2f50);--lil:light-dark(#7a4fc0,#b48cf0);--field:light-dark(#7a4fc0,#2b1f45);--sun:#ffc93c;--ok:light-dark(#1f8f4e,#4fd18a);--okbg:light-dark(#e3f6ea,#143322);--bad:light-dark(#c93c3c,#ff7d7d);--badbg:light-dark(#fde8e8,#3a1919);--mute:light-dark(#6a5f80,#b3a8c8)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:17px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(22px,4vw,44px);padding-inline:max(5vw,16px)}
+.wrap{max-width:760px;margin:0 auto}
+header{background:var(--field);color:#fff}
+h1{font-weight:900;font-size:clamp(30px,6vw,46px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px;text-wrap:balance}
+header p{margin:0 0 18px;opacity:.92}
+.modes{display:flex;flex-wrap:wrap;gap:8px}
+.modes button{font:800 16px Nunito,sans-serif;min-height:44px;padding:8px 18px;border-radius:999px;border:2px solid rgba(255,255,255,.6);background:transparent;color:#fff;cursor:pointer}
+.modes button[aria-pressed=true]{background:var(--sun);border-color:var(--sun);color:#2a1d00}
+.modes button:focus-visible,.opt:focus-visible,.btn:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:2px solid var(--line);padding:10px max(5vw,16px)}
+.bar .wrap{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.prog{flex:1 1 200px}
+.prog small{display:block;font-weight:700;color:var(--mute);font-size:14px}
+.track{height:12px;border-radius:99px;background:var(--soft);overflow:hidden;margin-top:4px}
+.track i{display:block;height:100%;width:0;background:var(--lil);border-radius:99px;transition:width .3s}
+.btn{font:900 17px Nunito,sans-serif;min-height:46px;padding:8px 22px;border-radius:14px;border:0;background:var(--sun);color:#2a1d00;cursor:pointer}
+.btn.ghost{background:var(--soft);color:var(--ink);border:2px solid var(--line)}
+.jump{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.jump a{font-size:14px;font-weight:700;color:var(--lil);text-decoration:none;padding:4px 10px;border-radius:99px;background:var(--soft)}
+h2{font-weight:900;font-size:28px;line-height:1.1;margin:34px 0 4px;color:var(--lil)}
+h2 span{font-size:15px;color:var(--mute);font-weight:700;margin-left:6px}
+.texto{background:var(--soft);border-left:6px solid var(--sun);border-radius:12px;padding:14px 18px;margin:14px 0;font-size:19px;font-weight:700}
+.q{border:2px solid var(--line);border-radius:18px;padding:16px 18px 18px;margin:14px 0;background:var(--bg)}
+.q h3{margin:0 0 12px;font-size:20px;line-height:1.3;font-weight:800}
+.q h3 b{display:inline-block;min-width:2.1em;color:var(--lil)}
+.opts{display:grid;gap:8px}
+.opt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;font:700 17px Nunito,sans-serif;color:var(--ink);background:var(--bg);border:2px solid var(--line);border-radius:14px;padding:9px 12px;min-height:48px;cursor:pointer}
+.opt .l{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;border:2px solid var(--lil);color:var(--lil);font-weight:900}
+.opt:hover{border-color:var(--lil)}
+.opt.sel{border-color:var(--lil);background:var(--soft)}
+.opt.sel .l{background:var(--lil);color:#fff}
+.done .opt{cursor:default}
+.opt.right{border-color:var(--ok);background:var(--okbg)}
+.opt.right .l{background:var(--ok);border-color:var(--ok);color:#fff}
+.opt.wrong{border-color:var(--bad);background:var(--badbg)}
+.opt.wrong .l{background:var(--bad);border-color:var(--bad);color:#fff}
+.q.ok{border-color:var(--ok)}
+.q.no{border-color:var(--bad)}
+.verdict{margin-top:10px;font-weight:900}
+.q.ok .verdict{color:var(--ok)}
+.q.no .verdict{color:var(--bad)}
+#result{display:none;background:var(--soft);border-radius:22px;padding:22px;margin-top:22px}
+#result.on{display:block}
+.score{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.score strong{font-weight:900;font-size:clamp(48px,12vw,76px);line-height:1;color:var(--lil)}
+.score span{font-size:20px;font-weight:800}
+.msg{font-size:19px;font-weight:800;margin:8px 0 14px}
+.rows{display:grid;gap:8px;margin:8px 0 16px}
+.row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) auto;gap:10px;align-items:center;font-weight:700;font-size:15px}
+.row .t{height:14px;background:var(--bg);border-radius:99px;overflow:hidden}
+.row .t i{display:block;height:100%;background:var(--ok);border-radius:99px}
+.row .v{white-space:nowrap;font-variant-numeric:tabular-nums}
+.acts{display:flex;flex-wrap:wrap;gap:10px}
+#warn{display:none;background:var(--soft);border:2px solid var(--sun);border-radius:14px;padding:12px 14px;margin-top:10px;font-weight:700}
+#warn.on{display:block}
+#warn .acts{margin-top:8px}
+.hide{display:none}
+footer{color:var(--mute);font-size:14px;text-align:center}
+@media(max-width:600px){.q{padding:14px}.row{grid-template-columns:minmax(0,7em) minmax(0,1fr) auto;font-size:14px}.btn{padding:8px 16px}}
+@media(prefers-reduced-motion:reduce){.track i{transition:none}}
+</style>
+</head>
+<body>
+<header class="band">
+  <div class="wrap">
+    <h1>Simulado 1º ano · 4º bimestre</h1>
+    <p>Roteiros da AV1 e da AV2 do Colégio Atlântico, material Bernoulli. Toque na resposta certa e, no fim, aperte Enviar.</p>
+    <div class="modes" role="group" aria-label="Escolher prova">
+      <button id="m-all" data-m="all">Tudo (100)</button>
+      <button id="m-AV1" data-m="AV1">Só AV1 (50)</button>
+      <button id="m-AV2" data-m="AV2">Só AV2 (50)</button>
+    </div>
+  </div>
+</header>
+<div class="bar">
+  <div class="wrap">
+    <div class="prog"><small id="count">0 de 100 respondidas</small><div class="track"><i id="fill"></i></div></div>
+    <button class="btn" id="send">Enviar</button>
+  </div>
+  <div class="wrap"><div id="warn"></div></div>
+</div>
+<main class="band" style="padding-top:8px">
+  <div class="wrap">
+    <section id="result" aria-live="polite"></section>
+    <nav class="jump" id="jump"></nav>
+    <div id="quiz"></div>
+    <div class="acts" style="margin-top:22px"><button class="btn" id="send2">Enviar respostas</button></div>
+  </div>
+</main>
+<footer class="band">As questões seguem os tópicos dos roteiros, não as páginas exatas do livro. Na AV1 não há Ciências: a nota vem da Feira de Ciências.</footer>
+<script>
+{
+const DATA=[
+{av:'AV1',sub:'Português',text:'Bia tem uma cachorra chamada Mel. Todo dia, Bia e Mel brincam no quintal. Mel gosta de correr atrás da bola.',qs:[
+['Como se chama a cachorra?',['Bia','Bola','Mel','Lua','Nina'],2],
+['Onde Bia e Mel brincam?',['na escola','no quintal','na praia','no parque','na rua'],1],
+['Do que Mel gosta?',['de dormir','de comer bolo','de nadar','de correr atrás da bola','de latir para os gatos'],3],
+['Qual destas palavras é um NOME PRÓPRIO?',['cidade','menino','Rio das Ostras','escola','cachorro'],2],
+['Qual destas palavras é um NOME COMUM?',['Maria','Brasil','Pedro','Rio de Janeiro','bola'],4],
+['O nome próprio sempre começa com:',['letra maiúscula','um número','letra minúscula','um ponto','uma vírgula'],0],
+['Qual é o contrário (antônimo) de GRANDE?',['enorme','alto','pequeno','largo','gigante'],2],
+['Qual é o contrário (antônimo) de ALEGRE?',['contente','feliz','animado','triste','sorridente'],3],
+['Qual palavra quer dizer o mesmo (sinônimo) que BONITO?',['feio','lindo','sujo','velho','triste'],1],
+['Qual palavra tem GUE?',['GATO','FOGUETE','GELO','GOTA','GIRAFA'],1],
+['Qual palavra tem GUI?',['GUITARRA','GALO','GEMA','GOMA','GOLA'],0],
+['Complete o nome do animal que mia: ___ TO',['GE','GI','GA','GUE','GUI'],2],
+['Qual palavra começa com GI?',['GATO','GOLA','GUDE','GALINHA','GIRAFA'],4],
+['Qual é a separação certa da palavra SAPATO?',['SA-PA-TO','SAP-A-TO','S-A-PATO','SAPA-TO','SA-PATO'],0]]},
+{av:'AV1',sub:'Matemática',qs:[
+['Uma lata de leite em pó tem forma parecida com qual sólido?',['cubo','esfera','cilindro','pirâmide','cone'],2],
+['A bola tem forma de:',['cubo','cilindro','cone','esfera','pirâmide'],3],
+['Uma caixa de sapato parece com qual sólido?',['esfera','bloco retangular','cone','cilindro','pirâmide'],1],
+['O dado tem forma de:',['cubo','esfera','cilindro','cone','pirâmide'],0],
+['A casquinha de sorvete tem forma parecida com:',['cubo','esfera','cilindro','pirâmide','cone'],4],
+['Qual destes sólidos NÃO rola?',['esfera','cilindro','bola de gude','cubo','lata de refrigerante deitada'],3],
+['No supermercado, mamãe comprou 4 maçãs e 3 peras. Quantas frutas ela comprou?',['6','7','8','1','12'],1],
+['A padaria tinha 9 pães e vendeu 5. Quantos pães sobraram?',['3','5','14','4','6'],3],
+['O arroz custa R$ 6 e o feijão custa R$ 3. Quanto custam os dois juntos?',['R$ 9','R$ 3','R$ 8','R$ 10','R$ 63'],0],
+['No supermercado, qual destes preços é o MAIOR?',['R$ 5','R$ 8','R$ 12','R$ 10','R$ 3'],2],
+['Qual número vem logo ANTES do 7 (antecessor)?',['5','8','7','9','6'],4],
+['Qual número vem logo DEPOIS do 29 (sucessor)?',['28','30','20','39','31'],1],
+['Qual destes produtos é o MAIS PESADO?',['uma uva','uma bala','um pacote de arroz de 5 kg','uma pena','uma folha de papel'],2],
+['Para descobrir a massa (o "peso") de um produto, usamos:',['a régua','o relógio','o termômetro','a balança','o calendário'],3]]},
+{av:'AV1',sub:'Geografia e História',qs:[
+['Nas escolas de muito tempo atrás, os alunos escreviam com:',['tablet','computador','pena molhada na tinta','celular','impressora'],2],
+['Para que serve o uniforme escolar?',['para identificar os alunos da escola','para ir à praia','para dormir','para festa à fantasia','para jogar no lixo'],0],
+['Os uniformes das escolas do passado eram iguais aos de hoje?',['Sim, sempre foram iguais.','Não, eles mudaram com o tempo.','Antigamente não existiam escolas.','Eram roupas de super-herói.','Eram pijamas.'],1],
+['Em qual matéria aprendemos os números e as contas?',['Português','Inglês','Matemática','Educação Física','Artes'],2],
+['Em qual matéria aprendemos a falar outra língua?',['Matemática','Ciências','Geografia','Inglês','Português'],3],
+['Qual destes é um bom combinado da sala de aula?',['levantar a mão para falar','gritar com os colegas','bater no colega','rasgar o livro','jogar lixo no chão'],0],
+['Por que precisamos de regras e combinados?',['para atrapalhar a aula','para todos conviverem bem e com respeito','para ninguém poder brincar','para brigar','para fazer bagunça'],1],
+['Qual festa muitas escolas fazem no mês de junho?',['Natal','Carnaval','Páscoa','Festa Junina','Ano Novo'],3],
+['Qual comida é típica da Festa Junina?',['sushi','hambúrguer','pizza','lasanha','pipoca'],4],
+['Qual dança é típica da Festa Junina?',['balé','tango','quadrilha','valsa','frevo'],2],
+['Qual destas é uma brincadeira antiga, que nossos avós também brincavam?',['videogame','amarelinha','jogo no tablet','jogo no celular','jogo no computador'],1],
+['Para aprender bem na escola, devemos:',['prestar atenção na professora','dormir na aula','conversar o tempo todo','brincar no celular','sair da sala sem pedir'],0]]},
+{av:'AV1',sub:'Inglês',qs:[
+['T-SHIRT é:',['calça','camiseta','sapato','boné','meia'],1],
+['PANTS é:',['calça','saia','camiseta','vestido','casaco'],0],
+['SHOES é:',['meias','chapéu','luvas','sapatos','bermuda'],3],
+['SOCKS é:',['sapatos','calça','meias','boné','blusa'],2],
+['DRESS é:',['saia','casaco','camiseta','bermuda','vestido'],4],
+['CAP é:',['sapato','boné','meia','calça','saia'],1],
+['SKIRT é:',['calça','vestido','bermuda','saia','meia'],3],
+['Na frase "I WEAR a uniform", a palavra WEAR quer dizer:',['comer','usar / vestir','correr','dormir','pular'],1],
+['"What clothes do you wear to go to school?" Qual resposta faz sentido?',['I wear a uniform.','I eat an apple.','I am six.','I like dogs.','It is red.'],0],
+['JACKET é:',['camiseta','bermuda','casaco','sapato','boné'],2]]},
+{av:'AV2',sub:'Português',text:'Lia foi à praia com a mãe. Ela fez um castelo de areia. O gato Tom ficou em casa bebendo leite.',qs:[
+['Quem ficou em casa bebendo leite?',['o cachorro','o gato Tom','a mãe','o pato','a vaca'],1],
+['Aonde Lia foi?',['à escola','à praça','à praia','à casa da avó','ao mercado'],2],
+['O que Lia fez?',['um bolo','um castelo de areia','um desenho','uma pipa','um boneco de neve'],1],
+['Qual palavra tem QUE?',['QUEIJO','CASA','GATO','BOLA','SAPO'],0],
+['Qual palavra tem QUI?',['MESA','PATO','QUIABO','DADO','UVA'],2],
+['Qual é o diminutivo de CASA?',['CASÃO','CASINHA','CASAR','CASAS','CASO'],1],
+['Qual é o diminutivo de GATO?',['GATÃO','GATA','GATINHO','GATOS','GATEIRO'],2],
+['Qual é a separação certa da palavra BONECA?',['BO-NE-CA','BON-E-CA','B-O-NECA','BONE-CA','BO-NECA'],0],
+['Quantas sílabas tem a palavra PIPOCA?',['1','2','4','3','5'],3],
+['Complete a palavra: FO __ A (folha da árvore)',['NH','CH','LH','QU','GU'],2],
+['Complete a palavra: GALI __ A (a ave que bota ovos)',['LH','NH','CH','RR','SS'],1],
+['Complete a palavra: __ UVA (água que cai do céu)',['NH','LH','GU','QU','CH'],4],
+['Qual palavra nasceu da palavra PÃO?',['PADARIA','BOLA','LEITE','MESA','SAPO'],0],
+['Qual palavra tem duas consoantes juntas na mesma sílaba, como BR, PR ou TR?',['BOLA','PRATO','CASA','MALA','DEDO'],1]]},
+{av:'AV2',sub:'Matemática',qs:[
+['Qual é o dobro de 2?',['4','2','3','5','6'],0],
+['Qual é o dobro de 5?',['5','7','12','10','15'],3],
+['João tem 3 balas. Maria tem o dobro. Quantas balas Maria tem?',['3','4','5','6','9'],3],
+['Ana tinha 7 figurinhas e ganhou mais 2. Quantas figurinhas ela tem agora?',['5','7','8','9','10'],3],
+['Pedro tinha 8 balões. 3 balões estouraram. Quantos balões sobraram?',['3','4','5','6','11'],2],
+['No mercado, um suco custa R$ 3 e um biscoito custa R$ 4. Quanto custam os dois juntos?',['R$ 5','R$ 6','R$ 8','R$ 12','R$ 7'],4],
+['Lucas tinha R$ 10 e comprou um chocolate de R$ 4. Quanto dinheiro sobrou?',['R$ 4','R$ 6','R$ 5','R$ 10','R$ 14'],1],
+['Qual número vem logo ANTES do 10 (antecessor)?',['8','9','10','11','12'],1],
+['Qual número vem logo DEPOIS do 19 (sucessor)?',['18','19','20','21','29'],2],
+['Qual número fica entre o 14 e o 16?',['15','12','13','16','17'],0],
+['Qual destes é o MAIS PESADO?',['uma pena','uma folha de papel','uma melancia','uma borracha','um lápis'],2],
+['Qual destes é o MAIS LEVE?',['uma geladeira','um sofá','uma bola de boliche','uma mesa','uma pena'],4],
+['Qual destes produtos compramos em LITROS (L)?',['leite','arroz','pão','banana','ovo'],0],
+['Qual destes cabe MAIS água?',['um copo','uma xícara','uma colher','um balde','uma tampinha de garrafa'],3]]},
+{av:'AV2',sub:'Ciências',qs:[
+['Qual atitude ajuda a cuidar do planeta?',['deixar a torneira aberta enquanto escova os dentes','jogar lixo no chão','apagar a luz ao sair do quarto','deixar a TV ligada sem ninguém assistindo','desperdiçar comida'],2],
+['Onde devemos jogar o papel de bala?',['no chão','na lixeira','no pátio','no rio','na carteira do colega'],1],
+['Qual invenção nos ajuda a falar com pessoas que estão longe?',['o telefone','a colher','a vassoura','o travesseiro','a cadeira'],0],
+['Qual invenção ilumina a casa à noite?',['a geladeira','o relógio','a roda','a lâmpada','a tesoura'],3],
+['Usar uma garrafa PET vazia para fazer um vaso de planta é:',['desperdiçar','reutilizar','poluir','quebrar','sujar'],1],
+['Na coleta seletiva, a lixeira AZUL é para:',['plástico','vidro','metal','restos de comida','papel'],4],
+['A lata de refrigerante é feita de:',['papel','vidro','metal','madeira','tecido'],2]]},
+{av:'AV2',sub:'Geografia e História',qs:[
+['O que é um LUGAR?',['só uma cidade grande','um espaço onde vivemos, brincamos e convivemos','só a escola','só a praia','só um país bem longe'],1],
+['Quem são os nossos vizinhos?',['pessoas que moram perto da nossa casa','personagens de desenho animado','pessoas que moram em outro país','os animais do zoológico','jogadores de futebol da TV'],0],
+['No campo, é comum encontrar:',['prédios muito altos','metrô','plantações e criação de animais','shopping center','trânsito com muitos carros'],2],
+['Todo lugar é igual?',['Sim, todos os lugares são iguais.','Não, cada lugar tem o seu jeito.','Só as cidades são diferentes.','Só as praias são diferentes.','Todo lugar tem neve.'],1],
+['Qual destas é uma paisagem NATURAL, sem construções?',['uma rua com prédios','um shopping','uma ponte','uma floresta com um rio','uma escola'],3],
+['O ser humano transforma a paisagem quando:',['chove','o sol nasce','o vento sopra','a lua aparece','constrói casas e ruas'],4],
+['O tempo também muda a paisagem. Depois de muita chuva, pode acontecer de:',['o prédio virar árvore','a rua ficar alagada','o mar sumir','a montanha desaparecer','o sol ficar azul'],1],
+['Qual paisagem encontramos em Rio das Ostras?',['praias e mar','neve o ano inteiro','geleiras','vulcões soltando lava','deserto de gelo'],0]]},
+{av:'AV2',sub:'Inglês',qs:[
+['KITCHEN é:',['quarto','cozinha','banheiro','sala','jardim'],1],
+['BEDROOM é:',['sala','cozinha','quarto','banheiro','garagem'],2],
+['BATHROOM é:',['jardim','sala','cozinha','banheiro','quarto'],3],
+['LIVING ROOM é:',['cozinha','quarto','banheiro','garagem','sala de estar'],4],
+['Em qual parte da casa nós dormimos?',['bedroom','kitchen','bathroom','garden','garage'],0],
+['BED é:',['mesa','cama','sofá','cadeira','porta'],1],
+['CHAIR é:',['cadeira','janela','cama','mesa','televisão'],0]]}
+];
+const L='ABCDE';
+const Q=[];
+DATA.forEach((s,si)=>{let base=Q.filter(q=>q.av===s.av).length;s.qs.forEach((q,i)=>Q.push({id:s.av+'-'+(base+i+1),av:s.av,sub:s.sub,si,n:base+i+1,t:q[0],o:q[1],c:q[2]}))});
+const KEY='simulado1ano-v1';
+let st={mode:'all',ans:{},sent:false};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.ans)st=s}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+const $=id=>document.getElementById(id);
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const shown=()=>Q.filter(q=>st.mode==='all'||q.av===st.mode);
+function render(){
+  const secs=DATA.map((s,si)=>({s,si})).filter(x=>st.mode==='all'||x.s.av===st.mode);
+  $('jump').innerHTML=secs.map(x=>`<a href="#sec-${x.si}">${x.s.av} · ${x.s.sub}</a>`).join('');
+  $('quiz').innerHTML=secs.map(({s,si})=>`<section id="sec-${si}"><h2>${s.sub}<span>${s.av}</span></h2>${s.text?`<div class="texto">Leia o texto: ${esc(s.text)}</div>`:''}${Q.filter(q=>q.si===si).map(card).join('')}</section>`).join('');
+  document.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===st.mode));
+  update();
+  if(st.sent)showResult(false);else{$('result').className='';$('result').innerHTML=''}
+}
+function card(q){
+  const a=st.ans[q.id];let cls='q',v='';
+  if(st.sent){const ok=a===q.c;cls+=ok?' ok done':' no done';v=`<div class="verdict">${ok?'Acertou!':(a===undefined?'Em branco. ':'Errou. ')+(ok?'':'Resposta certa: '+L[q.c]+') '+esc(q.o[q.c]))}</div>`}
+  return `<article class="${cls}" id="q-${q.id}"><h3><b>${q.n}.</b>${esc(q.t)}</h3><div class="opts">${q.o.map((o,i)=>{let c='opt';if(a===i)c+=' sel';if(st.sent){if(i===q.c)c+=' right';else if(a===i)c+=' wrong'}return `<button class="${c}" data-q="${q.id}" data-i="${i}"${st.sent?' disabled':''}><span class="l">${L[i]}</span><span>${esc(o)}</span></button>`}).join('')}</div>${v}</article>`;
+}
+function update(){
+  const sh=shown(),n=sh.filter(q=>st.ans[q.id]!==undefined).length;
+  $('count').textContent=st.sent?'Prova enviada':`${n} de ${sh.length} respondidas`;
+  $('fill').style.width=(n/sh.length*100)+'%';
+  $('send').textContent=st.sent?'Refazer':'Enviar';
+  $('send2').textContent=st.sent?'Refazer a prova':'Enviar respostas';
+}
+function showResult(scroll){
+  const sh=shown(),ok=sh.filter(q=>st.ans[q.id]===q.c).length,p=Math.round(ok/sh.length*100);
+  const m=p>=90?'Excelente! Você mandou muito bem.':p>=70?'Muito bom! Confira as que errou.':p>=50?'Bom começo. Vamos revisar as erradas.':'Vamos estudar mais um pouco e tentar de novo.';
+  const groups=DATA.map((s,si)=>({s,si})).filter(x=>st.mode==='all'||x.s.av===st.mode).map(({s,si})=>{const qs=Q.filter(q=>q.si===si),k=qs.filter(q=>st.ans[q.id]===q.c).length;return `<div class="row"><span>${s.av} · ${s.sub}</span><span class="t"><i style="width:${k/qs.length*100}%"></i></span><span class="v">${k}/${qs.length}</span></div>`}).join('');
+  $('result').innerHTML=`<div class="score"><strong>${ok}/${sh.length}</strong><span>${p}% de acertos</span></div><p class="msg">${m}</p><div class="rows">${groups}</div><div class="acts"><button class="btn ghost" id="onlyErr">Mostrar só as erradas</button><button class="btn" id="redo">Refazer</button></div>`;
+  $('result').className='on';
+  $('onlyErr').onclick=e=>{const on=e.target.dataset.on!=='1';e.target.dataset.on=on?'1':'0';e.target.textContent=on?'Mostrar todas':'Mostrar só as erradas';document.querySelectorAll('.q.ok').forEach(c=>c.classList.toggle('hide',on))};
+  $('redo').onclick=redo;
+  if(scroll)$('result').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+}
+function redo(){st.ans={};st.sent=false;save();$('warn').className='';render();window.scrollTo(0,0)}
+function trySend(){
+  if(st.sent){redo();return}
+  const left=shown().filter(q=>st.ans[q.id]===undefined);
+  if(left.length){$('warn').innerHTML=`Faltam ${left.length} ${left.length===1?'questão':'questões'}. Quer enviar mesmo assim?<div class="acts"><button class="btn ghost" id="goLeft">Ir para a primeira em branco</button><button class="btn" id="sendAnyway">Enviar assim</button></div>`;$('warn').className='on';
+    $('goLeft').onclick=()=>{$('warn').className='';document.getElementById('q-'+left[0].id).scrollIntoView({block:'center'})};
+    $('sendAnyway').onclick=()=>{$('warn').className='';finish()};return}
+  finish();
+}
+function finish(){st.sent=true;save();render();showResult(true)}
+$('quiz').addEventListener('click',e=>{const b=e.target.closest('.opt');if(!b||st.sent)return;st.ans[b.dataset.q]=+b.dataset.i;save();
+  b.parentNode.querySelectorAll('.opt').forEach(x=>x.classList.toggle('sel',x===b));update()});
+document.querySelectorAll('.modes button').forEach(b=>b.onclick=()=>{st.mode=b.dataset.m;st.sent=false;save();$('warn').className='';render()});
+$('send').onclick=trySend;$('send2').onclick=trySend;
+render();
+}
+</script>
+</body>
+</html>
