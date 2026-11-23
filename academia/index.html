@@ -1289,15 +1289,32 @@ async function pullFromDrive() {
     }
     const remote = normalizeData(await downloadFile(fileId));
     const local = state.data;
-    const remoteCount = remote.sessoes.length, localCount = local ? local.sessoes.length : 0;
-    if (local && localCount > remoteCount) {
-      // local tem mais dados (por exemplo, treinos feitos offline) → mantém local e envia
-      toast("Enviando treinos offline para o Drive…");
+    // Compara TODAS as coleções e a data da última medição. Antes só olhava
+    // sessoes: um aparelho com medição nova no Drive e mesma contagem de treinos
+    // sobrescrevia o Drive com a cópia local velha (perdia a medição).
+    const conta = (x) => ({
+      sessoes: (x && x.sessoes ? x.sessoes.length : 0),
+      medicoes: (x && x.medicoes ? x.medicoes.length : 0),
+      treinos: (x && x.treinos ? x.treinos.length : 0),
+    });
+    const rc = conta(remote), lc = conta(local);
+    const ultimaMed = (x) => {
+      const a = (x && x.medicoes ? x.medicoes : []).map(m => String(m.data || ""));
+      return a.length ? a.sort()[a.length - 1] : "";
+    };
+    const remMaior = rc.sessoes > lc.sessoes || rc.medicoes > lc.medicoes ||
+                     ultimaMed(remote) > ultimaMed(local);
+    const locMaior = lc.sessoes > rc.sessoes || lc.medicoes > rc.medicoes ||
+                     ultimaMed(local) > ultimaMed(remote);
+    if (local && locMaior) {
+      // local tem dados que o Drive não tem (treino/medição feita offline) → envia
+      toast("Enviando dados locais para o Drive…");
       await doSync();
     } else {
       state.data = remote;
       saveLocal();
       setSync("saved");
+      if (remMaior) toast("Medições atualizadas a partir do Drive");
     }
     render();
   } catch (e) {
@@ -5040,9 +5057,30 @@ function renderFichas(v) {
   const acct = el("div", { class: "card", style: "margin-top:16px" });
   acct.innerHTML = `<h3 style="font-size:15px; margin-bottom:8px">Conta</h3>`;
   if (state.logged) {
-    const bSync = el("button", { class: "btn block sm", style: "margin-top:0" }, "Sincronizar agora");
-    bSync.addEventListener("click", async () => { if (!fileId) fileId = await findFile().catch(() => null); doSync(); toast("Sincronizando…"); });
+    // mostra a última medição local, para o usuário perceber se o Drive tem mais
+    const ultLocal = (() => {
+      const a = (state.data.medicoes || []).map(m => String(m.data || "")).filter(Boolean).sort();
+      return a.length ? a[a.length - 1] : null;
+    })();
+    const rotuloSync = ultLocal
+      ? "Sincronizar agora · última medição " + fmtBRshort(ultLocal)
+      : "Sincronizar agora";
+    const bSync = el("button", { class: "btn block sm", style: "margin-top:0" }, rotuloSync);
+    bSync.title = "Baixa do Drive o que for mais novo e envia o que estiver só aqui";
+    bSync.addEventListener("click", async () => {
+      if (!fileId) fileId = await findFile().catch(() => null);
+      toast("Sincronizando…");
+      await pullFromDrive();   // compara e escolhe o lado mais novo (inclui medições)
+    });
     acct.appendChild(bSync);
+    const bEnv = el("button", { class: "btn block sm", style: "margin-top:6px" }, "Enviar este aparelho para o Drive");
+    bEnv.title = "Sobrescreve o Drive com os dados daqui (use só se este aparelho for o certo)";
+    bEnv.addEventListener("click", async () => {
+      if (!confirm("Enviar os dados DESTE aparelho por cima do Drive?\n\nO que estiver só no Drive será perdido.")) return;
+      if (!fileId) fileId = await findFile().catch(() => null);
+      await doSync(); toast("Enviado para o Drive");
+    });
+    acct.appendChild(bEnv);
     const bOut = el("button", { class: "btn block sm danger" }, "Sair / trocar conta");
     bOut.addEventListener("click", signOut);
     acct.appendChild(bOut);
