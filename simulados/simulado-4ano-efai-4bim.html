@@ -227,6 +227,7 @@ const DATA=[
 const L='ABCDE';
 const Q=[];
 DATA.forEach((s,si)=>{let base=Q.filter(q=>q.av===s.av).length;s.qs.forEach((q,i)=>Q.push({id:s.av+'-'+(base+i+1),av:s.av,sub:s.sub,si,n:base+i+1,t:q[0],o:q[1],c:q[2]}))});
+const TITULO='4º ano EFAI · 4º bimestre';
 const KEY='simulado4ano-v1';
 let st={mode:'all',ans:{},sent:false};
 try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.ans)st=s}catch(e){}
@@ -258,12 +259,48 @@ function showResult(scroll){
   const sh=shown(),ok=sh.filter(q=>st.ans[q.id]===q.c).length,p=Math.round(ok/sh.length*100);
   const m=p>=90?'Excelente! Você mandou muito bem.':p>=70?'Muito bom! Confira as que errou.':p>=50?'Bom começo. Vamos revisar as erradas.':'Vamos estudar mais um pouco e tentar de novo.';
   const groups=DATA.map((s,si)=>({s,si})).filter(x=>st.mode==='all'||x.s.av===st.mode).map(({s,si})=>{const qs=Q.filter(q=>q.si===si),k=qs.filter(q=>st.ans[q.id]===q.c).length;return `<div class="row"><span>${s.av} · ${s.sub}</span><span class="t"><i style="width:${k/qs.length*100}%"></i></span><span class="v">${k}/${qs.length}</span></div>`}).join('');
-  $('result').innerHTML=`<div class="score"><strong>${ok}/${sh.length}</strong><span>${p}% de acertos</span></div><p class="msg">${m}</p><div class="rows">${groups}</div><div class="acts"><button class="btn ghost" id="onlyErr">Mostrar só as erradas</button><button class="btn" id="redo">Refazer</button></div>`;
+  $('result').innerHTML=`<div class="score"><strong>${ok}/${sh.length}</strong><span>${p}% de acertos</span></div><p class="msg">${m}</p><div class="rows">${groups}</div><div class="acts"><button class="btn ghost" id="onlyErr">Mostrar só as erradas</button><button class="btn" id="redo">Refazer</button> <button class="btn" id="btnCsv" style="margin-left:8px">Baixar resultado (CSV)</button> <button class="btn" id="btnMail" style="margin-left:8px">Enviar por e-mail</button></div>`;
   $('result').className='on';
   $('onlyErr').onclick=e=>{const on=e.target.dataset.on!=='1';e.target.dataset.on=on?'1':'0';e.target.textContent=on?'Mostrar todas':'Mostrar só as erradas';document.querySelectorAll('.q.ok').forEach(c=>c.classList.toggle('hide',on))};
-  $('redo').onclick=redo;
+  $('redo').onclick=redo;var _b1=document.getElementById('btnCsv');if(_b1)_b1.onclick=exportarCSV;var _b2=document.getElementById('btnMail');if(_b2)_b2.onclick=enviarPorEmail;
   if(scroll)$('result').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
 }
+
+function dadosResultado(){
+  const sh=shown(),ok=sh.filter(q=>st.ans[q.id]===q.c).length,p=Math.round(ok/sh.length*100);
+  const linhas=DATA.map((s,si)=>({s,si})).filter(x=>st.mode==='all'||x.s.av===st.mode).map(({s,si})=>{
+    const qs=Q.filter(q=>q.si===si),k=qs.filter(q=>st.ans[q.id]===q.c).length;
+    return {etapa:s.av,disciplina:s.sub,acertos:k,total:qs.length,nota:Math.round(k/qs.length*100)};
+  });
+  return {titulo:TITULO,data:new Date().toISOString().slice(0,10),acertos:ok,total:sh.length,porcentagem:p,
+          etapa:st.mode==='all'?'Tudo':st.mode,porDisciplina:linhas};
+}
+function textoResultado(){
+  const d=dadosResultado();
+  const L=['Simulado: '+d.titulo,'Data: '+d.data.split('-').reverse().join('/'),
+           'Etapa: '+d.etapa,'','RESULTADO: '+d.acertos+' de '+d.total+' ('+d.porcentagem+'%)','','Por disciplina:'];
+  d.porDisciplina.forEach(x=>L.push('  '+x.etapa+' · '+x.disciplina+': '+x.acertos+'/'+x.total+' ('+x.nota+'%)'));
+  return L.join('\n');
+}
+function exportarCSV(){
+  const d=dadosResultado();
+  const linhas=[['Etapa','Disciplina','Acertos','Total','Nota (%)']];
+  d.porDisciplina.forEach(x=>linhas.push([x.etapa,x.disciplina,x.acertos,x.total,x.nota]));
+  linhas.push([],['TOTAL',d.acertos,d.total,d.porcentagem+'%']);
+  const csv=linhas.map(l=>l.map(c=>'"'+String(c==null?'':c).replace(/"/g,'""')+'"').join(';')).join('\r\n');
+  const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='simulado-'+TITULO.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-'+d.data+'.csv';
+  a.click();URL.revokeObjectURL(a.href);
+}
+function enviarPorEmail(){
+  const d=dadosResultado();
+  const corpo=textoResultado();
+  const assunto='Simulado '+d.titulo+' — '+d.porcentagem+'% ('+d.acertos+'/'+d.total+')';
+  location.href='mailto:?subject='+encodeURIComponent(assunto)+'&body='+encodeURIComponent(corpo);
+}
+
 function redo(){st.ans={};st.sent=false;save();$('warn').className='';render();window.scrollTo(0,0)}
 function trySend(){
   if(st.sent){redo();return}
