@@ -974,6 +974,7 @@ function normalizeData(d) {
       perfilId: (t.perfilId && perfisConhecidos.has(String(t.perfilId))) ? String(t.perfilId) : (t.perfilId ? String(t.perfilId) : (d.perfilAtivoId || (d.perfil ? "p1" : null))),
       id: String(t.id || uid("t")),
       nome: String(t.nome || "Treino"),
+      ...(t.rotacao === false ? { rotacao: false } : {}),
       exercicios: exs.filter(x => x && x.nome).map(x => ({
         id: String(x.id || uid("e")),
         nome: String(x.nome),
@@ -981,6 +982,7 @@ function normalizeData(d) {
         reps: String(x.reps ?? "8 a 12"),
         tipo: (x.tipo === "tempo" || x.tipo === "cardio") ? x.tipo : "reps",
         ...(x.tipo === "cardio" ? { cardio: 1 } : {}),
+        ...(x.rotacao === false ? { rotacao: false } : {}),
       })),
     });
   }
@@ -1297,9 +1299,29 @@ async function doSync() {
   }
 }
 
+/** assinatura do que o usuário EDITOU fora de treino/medição:
+ *  fichas (séries, reps, nome, tipo) e configurações (progressão, relógio, descanso). */
+function assinaturaEdicao(x) {
+  try {
+    if (!x) return "";
+    const tr = (x.treinos || []).map(t => [
+      t.id || "", t.nome || "", t.perfilId || "", t.rotacao === false ? "0" : "1",
+      (t.exercicios || []).map(e => [
+        e.id || "", e.nome || "", e.series ?? "", e.reps ?? "", e.tipo || "",
+        e.rotacao === false ? "0" : "1"
+      ].join("~")).join("|")
+    ].join("~")).join("#");
+    const cfg = JSON.stringify(x.config || {});
+    const pf = (x.perfis || []).map(v => [v.id, v.nome, v.sexo, v.alturaCm, v.meta ? JSON.stringify(v.meta) : ""].join("~")).join("|");
+    return tr + "#" + cfg + "#" + pf;
+  } catch (e) { return ""; }
+}
+
 async function pullFromDrive() {
   setSync("saving", "baixando");
   try {
+    // edição pendente de envio: não puxa o Drive por cima (perderia a alteração)
+    if (state.dirty && hasToken()) { setSync("saving", "enviando"); await doSync(); }
     fileId = await findFile();
     if (!fileId) {
       // primeiro uso: envia os dados locais (ou padrão) para o Drive
@@ -1325,7 +1347,9 @@ async function pullFromDrive() {
                      ultimaMed(remote) > ultimaMed(local);
     const locMaior = lc.sessoes > rc.sessoes || lc.medicoes > rc.medicoes ||
                      ultimaMed(local) > ultimaMed(remote);
-    if (local && locMaior) {
+    const editRem = assinaturaEdicao(remote), editLoc = assinaturaEdicao(local);
+    const editDif = !!editRem && !!editLoc && editRem !== editLoc;
+    if (local && (locMaior || (editDif && !remMaior))) {
       // local tem dados que o Drive não tem (treino/medição feita offline) → envia
       toast("Enviando dados locais para o Drive…");
       await doSync();
@@ -5175,6 +5199,8 @@ function renderFichas(v) {
     bSync.title = "Baixa do Drive o que for mais novo e envia o que estiver só aqui";
     bSync.addEventListener("click", async () => {
       if (!fileId) fileId = await findFile().catch(() => null);
+      // se há alteração pendente, envia primeiro (o pull não pode sobrescrever ficha editada)
+      if (state.dirty && hasToken()) { toast("Enviando alterações…"); await doSync(); }
       toast("Sincronizando…");
       await pullFromDrive();   // compara e escolhe o lado mais novo (inclui medições)
     });
@@ -5202,7 +5228,7 @@ function renderFichas(v) {
   bImp.addEventListener("click", importBackup);
   acct.appendChild(bImp);
   v.appendChild(acct);
-  v.appendChild(el("p", { class: "tiny center", style: "margin:14px 0 20px" }, "Gusto v1.6.4 · dados no seu Drive"));
+  v.appendChild(el("p", { class: "tiny center", style: "margin:14px 0 20px" }, "Gusto v1.6.5 · dados no seu Drive"));
 }
 
 function renderEditor(v) {
@@ -5240,11 +5266,17 @@ function renderEditor(v) {
     const r = el("div", { class: "editrow" });
     r.dataset.exid = ex.id;
     const name = el("input", { type: "text", class: "name", value: ex.nome, "aria-label": "Nome do exercício" });
-    name.addEventListener("input", () => { ex.nome = name.value; saveLocal(); scheduleSync(); });
+    name.addEventListener("input", () => { ex.nome = name.value; state.dirty = true; saveLocal(); });
+    name.addEventListener("change", () => { ex.nome = name.value; state.dirty = true; saveLocal(); scheduleSync(150); });
     const sets = el("input", { type: "number", min: "1", max: "20", value: ex.series, "aria-label": "Séries" });
-    sets.addEventListener("change", () => { ex.series = Math.max(1, Math.min(20, parseInt(sets.value, 10) || 3)); sets.value = ex.series; saveLocal(); scheduleSync(); });
+    sets.addEventListener("input", () => { const v = parseInt(sets.value, 10); if (!v || v < 1) return; ex.series = Math.min(20, v); state.dirty = true; saveLocal(); });
+    sets.addEventListener("change", () => {
+      ex.series = Math.max(1, Math.min(20, parseInt(sets.value, 10) || 3)); sets.value = ex.series;
+      state.dirty = true; saveLocal(); scheduleSync(150);   // envio rapido: nao espera o blur
+    });
     const reps = el("input", { type: "text", style: "width:80px", value: ex.reps, "aria-label": "Meta de repetições ou tempo" });
-    reps.addEventListener("input", () => { ex.reps = reps.value; saveLocal(); scheduleSync(); });
+    reps.addEventListener("input", () => { ex.reps = reps.value; state.dirty = true; saveLocal(); });
+    reps.addEventListener("change", () => { ex.reps = reps.value; state.dirty = true; saveLocal(); scheduleSync(150); });
     // seletor de tipo: Repetições | Tempo | Cardio
     const isC = ex.tipo === "cardio";
     const tseg = el("div", { class: "tipo-seg", style: "grid-column:1 / -1; margin-bottom:2px", role: "group", "aria-label": "Tipo do exercício" });
