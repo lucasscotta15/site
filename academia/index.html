@@ -892,7 +892,20 @@ function defaultData() { return { treinos: clone(TREINOS_PADRAO), sessoes: [], m
    `vezes` vezes E/OU há `semanas` semanas com o mesmo peso máximo.
    Padrão: 3 execuções E 3 semanas (mais seguro que o antigo "15 dias").
    ============================================================ */
-const PROG_PADRAO = { semanas: 3, vezes: 3, modo: "E", ativo: true, metrica: "volume", tetoAtivo: true, tetoReps: 12 };
+const PROG_PADRAO = { semanas: 3, vezes: 3, modo: "E", ativo: true, metrica: "volume", tetoAtivo: true, tetoReps: 12, salto: 3 };
+
+/** o usuario usa relogio/pulseira para medir o tempo? (padrao: sim = comportamento antigo) */
+function usaRelogio() {
+  const c = state.data && state.data.config && state.data.config.usaRelogio;
+  return c !== false;
+}
+function setUsaRelogio(v) {
+  if (!state.data.config) state.data.config = {};
+  state.data.config.usaRelogio = !!v;
+  saveLocal();
+  agendarSync();
+}
+const PROG_SALTO = [1, 2, 2.5, 3, 4, 5, 10];
 const PROG_SEMANAS = [2, 3, 4, 5, 6];
 const PROG_VEZES = [1, 2, 3, 4, 5, 6];
 
@@ -1009,11 +1022,17 @@ function normalizeData(d) {
   const prIn = cfIn && cfIn.progressao && typeof cfIn.progressao === "object" ? cfIn.progressao : null;
   if (prIn) {
     const sem = parseInt(prIn.semanas, 10), vez = parseInt(prIn.vezes, 10);
+    const saltoIn = num(prIn.salto);
+    const tetoIn = num(prIn.tetoReps);
     out.config = { progressao: {
       semanas: PROG_SEMANAS.includes(sem) ? sem : PROG_PADRAO.semanas,
       vezes: PROG_VEZES.includes(vez) ? vez : PROG_PADRAO.vezes,
       modo: prIn.modo === "OU" ? "OU" : "E",
       ativo: prIn.ativo !== false,
+      metrica: ["carga", "reps", "volume"].includes(prIn.metrica) ? prIn.metrica : PROG_PADRAO.metrica,
+      tetoAtivo: prIn.tetoAtivo !== false,
+      tetoReps: (tetoIn && tetoIn > 0) ? tetoIn : PROG_PADRAO.tetoReps,
+      salto: (saltoIn && saltoIn > 0) ? saltoIn : PROG_PADRAO.salto,
     } };
   }
   // ---- medições antropométricas (aba Corpo) ----
@@ -1803,7 +1822,7 @@ function renderSessao(v) {
   });
 
   // ---- aviso de cronômetro externo (relógio/pulseira) antes de finalizar ----
-  if (state.cronometroExterno) {
+  if (state.cronometroExterno && usaRelogio()) {
     v.insertBefore(cardCronometroExterno(), v.firstChild);
   }
 
@@ -1895,6 +1914,7 @@ function iniciarTreino() {
   const s = state.sessao;
   if (!s) return;
   // aviso: quem mede o tempo por relógio/pulseira precisa iniciar a medição agora
+  if (!usaRelogio()) { iniciarTreinoAgora(); return; }   // opção desligada: inicia direto
   state.cronometroExterno = { modo: "inicio" };
   render();
 }
@@ -1958,7 +1978,9 @@ const REST_PADRAO = 60;                       // segundos
 const REST_OPCOES = [30, 45, 60, 90, 120, 180];
 
 function restState() {
-  if (!state.rest) state.rest = { dur: REST_PADRAO, fim: 0, rodando: false, tick: null };
+  if (!state.rest) state.rest = { dur: null, fim: 0, rodando: false, tick: null };
+  // primeiro uso: puxa o tempo personalizado salvo (ou o padrao)
+  if (state.rest.dur == null) state.rest.dur = restDurSalvo();
   return state.rest;
 }
 
@@ -2148,7 +2170,7 @@ function restCard() {
     </div>
     <div class="rest-bar"><i id="rest-bar-fill" style="width:${r.rodando ? Math.round((restRestante() / r.dur) * 100) : 100}%"></i></div>
     <div class="rest-presets">${REST_OPCOES.map(v => `<button class="rest-chip${v === r.dur ? " on" : ""}" data-rest="${v}">${v >= 60 ? (v / 60) + " min" : v + "s"}</button>`).join("")}
-      <button class="rest-chip" data-rest="custom">outro…</button></div>`;
+      <button class="rest-chip${REST_OPCOES.includes(r.dur) ? "" : " on"}" data-rest="custom">${REST_OPCOES.includes(r.dur) ? "outro…" : restFormatar(r.dur) + " ✎"}</button></div>`;
   c.querySelector("#rest-btn-play").addEventListener("click", () => { if (r.rodando) restPausar(); else restPlay(); });
   c.querySelectorAll("[data-rest]").forEach(b => b.addEventListener("click", () => {
     const v = b.dataset.rest;
@@ -2156,25 +2178,72 @@ function restCard() {
     r.dur = parseInt(v, 10);
     r.rodando = false;
     if (r.tick) { clearInterval(r.tick); r.tick = null; }
+    salvarRestDur(r.dur);
     render();
   }));
   return c;
 }
 
-function abrirSheetRestCustom() {
-  if (typeof openSheet !== "function") return;
-  const r = restState();
+/** sheet com título + corpo + botão confirmar (a versão antiga chamava openSheet com 4 argumentos) */
+function sheetForm(titulo, corpoHtml, rotuloOk, aoAplicar) {
   const box = el("div");
-  box.innerHTML = `<label class="lbl2" for="rest-custom">Tempo em segundos</label>
-    <input id="rest-custom" type="number" inputmode="numeric" min="5" max="1800" step="5" value="${r.dur}">`;
-  openSheet("Tempo de descanso", box, "Aplicar", () => {
-    const v = parseInt(document.getElementById("rest-custom").value, 10);
-    if (!v || v < 5 || v > 1800) { toast("Escolha entre 5 e 1800 segundos"); return false; }
-    r.dur = v; r.rodando = false;
-    if (r.tick) { clearInterval(r.tick); r.tick = null; }
-    render();
-    return true;
+  box.innerHTML = `<h3 style="font-size:16px; margin:0 0 10px">${esc(titulo)}</h3>` + corpoHtml;
+  const act = el("div", { class: "row", style: "gap:10px; margin-top:14px" });
+  const bCanc = el("button", { class: "btn", style: "flex:1" }, "Cancelar");
+  bCanc.addEventListener("click", () => hideOverlay());
+  const bOk = el("button", { class: "btn pri", style: "flex:1" }, rotuloOk);
+  bOk.addEventListener("click", () => {
+    if (typeof aoAplicar === "function" && aoAplicar() === false) return;
+    hideOverlay();
   });
+  act.appendChild(bCanc); act.appendChild(bOk);
+  box.appendChild(act);
+  openSheet(box.outerHTML ? box.innerHTML : "");
+  // re-liga os handlers no DOM já inserido (outerHTML perde listeners)
+  const ok = document.querySelector("#sheet .btn.pri");
+  if (ok) ok.addEventListener("click", () => {
+    if (typeof aoAplicar === "function" && aoAplicar() === false) return;
+    hideOverlay();
+  });
+  const canc = document.querySelectorAll("#sheet .btn");
+  if (canc[0] && canc[0] !== ok) canc[0].addEventListener("click", () => hideOverlay());
+  setTimeout(() => { const f = document.querySelector("#sheet input"); if (f) { try { f.focus(); f.select(); } catch (e) {} } }, 80);
+}
+
+function abrirSheetRestCustom() {
+  const r = restState();
+  sheetForm("Tempo de descanso",
+    `<label class="lbl2" for="rest-custom">Tempo em segundos (5 a 1800)</label>
+     <input id="rest-custom" type="number" inputmode="numeric" min="5" max="1800" step="5" value="${r.dur}">`,
+    "Aplicar", () => {
+      const inp = document.getElementById("rest-custom");
+      const v = parseInt(inp ? inp.value : "", 10);
+      if (!v || v < 5 || v > 1800) { toast("Escolha entre 5 e 1800 segundos"); return false; }
+      r.dur = v; r.rodando = false;
+      if (r.tick) { clearInterval(r.tick); r.tick = null; }
+      r.personalizado = true;            // sobrevive ao render
+      salvarRestDur(v);
+      render();
+      toast("Descanso ajustado para " + restFormatar(v));
+      return true;
+    });
+}
+
+/** guarda o tempo de descanso personalizado por perfil */
+function salvarRestDur(v) {
+  try {
+    if (!state.data) return;
+    if (!state.data.config) state.data.config = {};
+    state.data.config.restDur = v;
+    saveLocal();
+    agendarSync();
+  } catch (e) {}
+}
+
+function restDurSalvo() {
+  const c = state.data && state.data.config && state.data.config.restDur;
+  const v = parseInt(c, 10);
+  return (v >= 5 && v <= 1800) ? v : REST_PADRAO;
 }
 
 
@@ -2197,7 +2266,12 @@ function exCard(ex) {
     }, feito ? "✓" : "○");
     cal.dataset.exid = ex.exercicioId;
     cal.classList.add("toggle-ex");
-    cal.addEventListener("click", (e) => { e.stopPropagation(); toggleConcluido(ex); });
+    cal.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const s = state.sessao;
+      if (s && !s.horaInicio && !feito) { s.horaInicio = new Date().toISOString(); saveSessaoRascunho(); startTick(); }
+      toggleConcluido(ex);
+    });
     head.appendChild(cal);
   } else {
   const chk = el("button", {
@@ -2245,8 +2319,12 @@ function exCard(ex) {
   }
   if (stag) {
     const w = el("div", { class: "load-warn" });
+    const saltoKg = Number(progConfig().salto) > 0 ? Number(progConfig().salto) : PROG_PADRAO.salto;
+    const pesoBase = (stag.peso != null ? stag.peso : (stag.pesoMax != null ? stag.pesoMax : null));
+    const prox = pesoBase != null ? Math.round((pesoBase + saltoKg) * 100) / 100 : null;
     w.innerHTML = `<span aria-hidden="true">⚠</span><div><b>${stag.teto ? "Hora de subir a carga." : "Considere aumentar."}</b>
-      ${stag.teto ? `${stagResumo(stag)}.` : `Sem progresso há ${stag.dias} dias (${stagResumo(stag)} desde ${fmtBR(stag.desde)} · ${stag.registros} registros).`}</div>`;
+      ${stag.teto ? `${stagResumo(stag)}.` : `Sem progresso há ${stag.dias} dias (${stagResumo(stag)} desde ${fmtBR(stag.desde)} · ${stag.registros} registros).`}
+      ${prox != null ? `<br><span class="tiny">Sugestão: <b>${pesoBase} → ${prox} kg</b> (+${String(saltoKg).replace(".", ",")} kg)</span>` : ""}</div>`;
     body.appendChild(w);
   }
   // cabeçalho
@@ -2263,7 +2341,13 @@ function exCard(ex) {
       "aria-pressed": feita ? "true" : "false",
       title: feita ? `Série ${i + 1} feita — toque para desmarcar` : `Marcar série ${i + 1} como feita`,
     }, "✓");
-    chkS.addEventListener("click", (e) => { e.stopPropagation(); toggleSerieFeita(ex, i); });
+    chkS.addEventListener("click", (e) => {
+      e.stopPropagation();
+      // primeira série do treino: inicia o INICIAR TREINO sozinho
+      const s = state.sessao;
+      if (s && !s.horaInicio && !se.feita) { s.horaInicio = new Date().toISOString(); saveSessaoRascunho(); startTick(); }
+      toggleSerieFeita(ex, i);
+    });
     r.appendChild(chkS);
     r.appendChild(el("span", { class: "idx" }, `${i + 1}ª`));
     const ip = el("input", { type: "number", inputmode: "decimal", step: "0.5", min: "0", placeholder: se.prev != null ? String(se.prev) : "0", value: se.peso, "aria-label": `Peso série ${i + 1}` });
@@ -2616,8 +2700,10 @@ function finalizarTreino() {
   avisoCronometroExterno(() => concluirSessao(s, faltando.length > 0));
 }
 
-/** aviso antes de finalizar: quem usa relógio/pulseira precisa parar a medição lá também */
+/** aviso antes de finalizar: quem usa relógio/pulseira precisa parar a medição lá também.
+ *  Se a opção de relógio estiver desligada, não pergunta nada. */
 function avisoCronometroExterno(aoConfirmar) {
+  if (!usaRelogio()) { if (typeof aoConfirmar === "function") aoConfirmar(); return; }
   state.cronometroExterno = { aoConfirmar };
   render();
 }
@@ -3202,6 +3288,10 @@ function editorProgressao(opts) {
           <button type="button" data-modo="E" class="${c.modo === "E" ? "on" : ""}">Os dois (E)</button>
           <button type="button" data-modo="OU" class="${c.modo === "OU" ? "on" : ""}">Qualquer um (OU)</button>
         </div>
+      </div>
+      <div class="pfcell full"><span class="lb">Passo de avanço da carga (kg)</span>
+        <select id="${pfx}-salto" aria-label="Passo de avanço da carga">${PROG_SALTO.map(v => `<option value="${v}"${Number(v) === Number(c.salto || PROG_PADRAO.salto) ? " selected" : ""}>+${String(v).replace(".", ",")} kg</option>`).join("")}</select>
+        <div class="tiny" style="margin-top:4px">Quanto somar no peso quando o app sugerir aumentar a carga.</div>
       </div>
       <div class="pfcell full"><span class="lb">Teto de repetições</span>
         <label class="sw" style="display:flex;align-items:center;gap:9px;cursor:pointer;margin-top:2px">
@@ -5049,9 +5139,25 @@ function renderFichas(v) {
       metrica: ["carga", "reps", "volume"].includes(cfg.dataset.progMetrica) ? cfg.dataset.progMetrica : "volume",
       tetoAtivo: !!(($("#fp-teto-ativo", cfg) || {}).checked),
       tetoReps: parseInt((($("#fp-teto-reps", cfg) || {}).value), 10) || PROG_PADRAO.tetoReps,
+      salto: parseFloat((($("#fp-salto", cfg) || {}).value)) || PROG_PADRAO.salto,
     });
     toast("Configuração de progressão salva");
     render();
+  });
+
+  // ---- opção: usar relógio/pulseira para medir o tempo ----
+  const cfgRel = el("div", { class: "card", style: "margin-top:14px" });
+  cfgRel.innerHTML = `
+    <h3 style="font-size:15px; margin-bottom:6px">Cronômetro</h3>
+    <label style="display:flex; align-items:center; gap:10px; cursor:pointer">
+      <input type="checkbox" id="cfg-relogio" ${usaRelogio() ? "checked" : ""} style="width:20px;height:20px;accent-color:var(--acc)">
+      <span style="font-size:14px">Uso relógio ou pulseira para medir o tempo</span>
+    </label>
+    <p class="tiny" style="margin:8px 0 0">Se desmarcado, o app usa só o cronômetro interno e não pergunta mais sobre iniciar/parar o relógio.</p>`;
+  v.appendChild(cfgRel);
+  $("#cfg-relogio", cfgRel).addEventListener("change", (e) => {
+    setUsaRelogio(e.target.checked);
+    toast(e.target.checked ? "Aviso de relógio ativado" : "Aviso de relógio desativado");
   });
 
   const acct = el("div", { class: "card", style: "margin-top:16px" });
@@ -5096,7 +5202,7 @@ function renderFichas(v) {
   bImp.addEventListener("click", importBackup);
   acct.appendChild(bImp);
   v.appendChild(acct);
-  v.appendChild(el("p", { class: "tiny center", style: "margin:14px 0 20px" }, "Gusto v1.6.2 · dados no seu Drive"));
+  v.appendChild(el("p", { class: "tiny center", style: "margin:14px 0 20px" }, "Gusto v1.6.4 · dados no seu Drive"));
 }
 
 function renderEditor(v) {
