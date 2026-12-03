@@ -908,6 +908,9 @@ function setUsaRelogio(v) {
 const PROG_SEMANAS = [2, 3, 4, 5, 6];
 const PROG_VEZES = [1, 2, 3, 4, 5, 6];
 
+/** o exercício é medido SEM peso? (prancha isométrica, peso corporal, alongamento) */
+function exSemPeso(ex) { return !!(ex && ex.semPeso); }
+
 function progConfig() {
   const c = state.data && state.data.config && state.data.config.progressao;
   return Object.assign({}, PROG_PADRAO, c || {});
@@ -982,6 +985,7 @@ function normalizeData(d) {
         tipo: (x.tipo === "tempo" || x.tipo === "cardio") ? x.tipo : "reps",
         ...(x.tipo === "cardio" ? { cardio: 1 } : {}),
         ...(x.rotacao === false ? { rotacao: false } : {}),
+        ...(x.semPeso ? { semPeso: true } : {}),
       })),
     });
   }
@@ -1523,6 +1527,19 @@ function loadStagnation(exId, atRef) {
     // repetição de séries diferentes (40x8 + 30x15 daria 40x15 = 600, que nunca existiu).
     const validas = ex.series.filter(v => v.peso != null && v.reps != null);
     const ws = ex.series.map(v => v.peso).filter(v => v != null);
+    const semPeso = exSemPeso(ex) || !ws.length;
+
+    // ---- exercício SEM peso (prancha, isometria, peso corporal) ----
+    // a métrica é só repetições ou segundos: sem peso não há volume nem carga.
+    if (semPeso) {
+      const vals = ex.series.map(v => num(v.reps)).filter(v => v != null && v > 0);
+      if (!vals.length) continue;                 // sem registro válido neste dia
+      const repsMax = Math.max(...vals);
+      pts.push({ data: s.data, chave: repsMax, peso: null, pesoMax: null,
+                 reps: repsMax, volume: null });
+      continue;
+    }
+
     if (!ws.length) continue;
     const pesoMax = Math.max(...ws);
 
@@ -1549,6 +1566,8 @@ function loadStagnation(exId, atRef) {
     if (modoProg === "reps") chave = repsMax != null ? repsMax : pesoMax;
     else if (modoProg === "carga") chave = pesoMax;
     else chave = melhorVolume != null ? melhorVolume : pesoMax;   // volume = peso × reps da mesma série
+    // no exercício por TEMPO, a progressão é o tempo: compara segundos
+    if (ex.tipo === "tempo") chave = repsMax != null ? repsMax : chave;
     pts.push({ data: s.data, chave, peso: melhorPeso, pesoMax, reps: repsMax,
              volume: melhorVolume });
   }
@@ -2341,14 +2360,21 @@ function exCard(ex) {
   if (stag) {
     const w = el("div", { class: "load-warn" });
     const pesoBase = (stag.peso != null ? stag.peso : (stag.pesoMax != null ? stag.pesoMax : null));
-    w.innerHTML = `<span aria-hidden="true">⚠</span><div><b>${stag.teto ? "Hora de subir a carga." : "Considere aumentar."}</b>
+    const semPesoEx = exSemPeso(ex);
+    const titulo = stag.teto ? (semPesoEx ? "Hora de aumentar o tempo." : "Hora de subir a carga.")
+                             : (semPesoEx ? "Considere aumentar o tempo." : "Considere aumentar.");
+    const dica = semPesoEx
+      ? `<br><span class="tiny">${ex.tipo === "tempo" ? "Some alguns segundos" : "Some repetições"} a cada sessão.</span>`
+      : (pesoBase != null ? `<br><span class="tiny">Aumente conforme o incremento da máquina / anilhas.</span>` : "");
+    w.innerHTML = `<span aria-hidden="true">⚠</span><div><b>${titulo}</b>
       ${stag.teto ? `${stagResumo(stag)}.` : `Sem progresso há ${stag.dias} dias (${stagResumo(stag)} desde ${fmtBR(stag.desde)} · ${stag.registros} registros).`}
-      ${pesoBase != null ? `<br><span class="tiny">Aumente conforme o incremento da máquina / anilhas.</span>` : ""}</div>`;
+      ${dica}</div>`;
     body.appendChild(w);
   }
   // cabeçalho
   const hdr = el("div", { class: "setrow com-chk", style: "margin-top:10px" });
-  hdr.innerHTML = `<span></span><span class="idx"></span><label class="f"><field>Peso (kg)</field></label><label class="f"><field>${ex.tipo === "tempo" ? "Segundos" : "Reps"}</field></label>`;
+  const usaPeso = !exSemPeso(ex);
+  hdr.innerHTML = `<span></span><span class="idx"></span>${usaPeso ? `<label class="f"><field>Peso (kg)</field></label>` : ""}<label class="f"><field>${ex.tipo === "tempo" ? "Segundos" : "Reps"}</field></label>`;
   body.appendChild(hdr);
 
   ex.series.forEach((se, i) => {
@@ -2369,12 +2395,16 @@ function exCard(ex) {
     });
     r.appendChild(chkS);
     r.appendChild(el("span", { class: "idx" }, `${i + 1}ª`));
-    const ip = el("input", { type: "number", inputmode: "decimal", step: "0.5", min: "0", placeholder: se.prev != null ? String(se.prev) : "0", value: se.peso, "aria-label": `Peso série ${i + 1}` });
-    ip.addEventListener("input", () => { se.peso = ip.value; saveSessaoRascunho(); });
-    ip.addEventListener("change", () => { const p = num(ip.value); if (p != null) ip.value = p; });
-    const ir = el("input", { type: "number", inputmode: "numeric", step: "1", min: "0", placeholder: String(ex.repsAlvo).replace(/\s*a\s*/g, "–") || "–", value: se.reps, "aria-label": `Reps série ${i + 1}` });
+    if (!usaPeso) { r.style.gridTemplateColumns = "36px 30px 1fr"; se.peso = ""; }   // sem coluna de peso
+    if (usaPeso) {
+      const ip = el("input", { type: "number", inputmode: "decimal", step: "0.5", min: "0", placeholder: se.prev != null ? String(se.prev) : "0", value: se.peso, "aria-label": `Peso série ${i + 1}` });
+      ip.addEventListener("input", () => { se.peso = ip.value; saveSessaoRascunho(); });
+      ip.addEventListener("change", () => { const p = num(ip.value); if (p != null) ip.value = p; });
+      r.appendChild(ip);
+    }
+    const ir = el("input", { type: "number", inputmode: "numeric", step: "1", min: "0", placeholder: String(ex.repsAlvo).replace(/\s*a\s*/g, "–") || "–", value: se.reps, "aria-label": `${ex.tipo === "tempo" ? "Segundos" : "Reps"} série ${i + 1}` });
     ir.addEventListener("input", () => { se.reps = ir.value; saveSessaoRascunho(); });
-    r.appendChild(ip); r.appendChild(ir);
+    r.appendChild(ir);
     body.appendChild(r);
   });
 
@@ -2644,6 +2674,11 @@ function toggleSerieFeita(ex, i) {
 /** Resumo do que está estagnado, conforme a métrica configurada. */
 function stagResumo(stag) {
   if (!stag) return "";
+  // sem peso: fala de tempo/segundos ou repetições, nunca de kg
+  if (stag.peso == null) {
+    if (stag.tempo) return `mesmo tempo (${stag.reps} s)`;
+    return `mesmas repetições (${stag.reps})`;
+  }
   if (stag.teto) return `${stag.peso} kg já em ${stag.reps} reps (teto de ${stag.tetoReps}) — hora de subir a carga`;
   const m = stag.metric || "volume";
   if (m === "carga") return `mesmo peso (${stag.peso} kg)`;
@@ -5223,7 +5258,7 @@ function renderFichas(v) {
   bImp.addEventListener("click", importBackup);
   acct.appendChild(bImp);
   v.appendChild(acct);
-  v.appendChild(el("p", { class: "tiny center", style: "margin:14px 0 20px" }, "Gusto v1.6.6 · dados no seu Drive"));
+  v.appendChild(el("p", { class: "tiny center", style: "margin:14px 0 20px" }, "Gusto v1.6.7 · dados no seu Drive"));
 }
 
 function renderEditor(v) {
@@ -5301,6 +5336,19 @@ function renderEditor(v) {
     wrapReps.innerHTML = `<span class="fieldhint">${isC ? "Meta (opcional)" : "Reps"}</span>`;
     wrapReps.appendChild(reps);
     if (isC) reps.placeholder = "ex.: 20 min";
+    // ---- medido sem peso? (prancha isométrica, peso corporal) ----
+    const semPesoWrap = el("label", { class: "rot-row", style: "grid-column:1 / -1" });
+    const semPesoChk = el("input", { type: "checkbox" });
+    semPesoChk.checked = exSemPeso(ex);
+    semPesoChk.dataset.sempeso = ex.id;
+    semPesoChk.addEventListener("change", () => {
+      if (semPesoChk.checked) ex.semPeso = true; else delete ex.semPeso;
+      state.dirty = true; saveLocal(); scheduleSync(150); render();
+    });
+    const semPesoTxt = el("span");
+    semPesoTxt.innerHTML = `<b>Sem peso</b><span class="tiny">Prancha, isometria, peso corporal: o treino registra só ${(ex.tipo || "reps") === "tempo" ? "os segundos" : "as repetições"}, sem campo de peso.</span>`;
+    semPesoWrap.append(semPesoChk, semPesoTxt);
+
     const wrapBtns = el("div", { class: "row", style: "gap:6px" });
     wrapBtns.append(up, del);
 
@@ -5318,7 +5366,7 @@ function renderEditor(v) {
     rotTxt.innerHTML = `<b>Entra na rotatividade</b><span class="tiny">Desmarque para exercícios diários (ex.: assoalho pélvico): não contam como série a fazer nem entram na contagem e no cálculo de progresso.</span>`;
     rotWrap.append(rotChk, rotTxt);
 
-    r.append(name, tseg, hint, wrapSets, wrapReps, wrapBtns, rotWrap);
+    r.append(name, tseg, hint, wrapSets, wrapReps, semPesoWrap, wrapBtns, rotWrap);
     list.appendChild(r);
   });
   const add = el("button", { class: "btn block", style: "margin-top:12px" }, "+ Adicionar exercício");
