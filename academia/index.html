@@ -892,7 +892,7 @@ function defaultData() { return { treinos: clone(TREINOS_PADRAO), sessoes: [], m
    `vezes` vezes E/OU há `semanas` semanas com o mesmo peso máximo.
    Padrão: 3 execuções E 3 semanas (mais seguro que o antigo "15 dias").
    ============================================================ */
-const PROG_PADRAO = { semanas: 3, vezes: 3, modo: "E", ativo: true, metrica: "volume", tetoAtivo: true, tetoReps: 12, salto: 3 };
+const PROG_PADRAO = { semanas: 3, vezes: 3, modo: "E", ativo: true, metrica: "volume", tetoAtivo: true, tetoReps: 12 };
 
 /** o usuario usa relogio/pulseira para medir o tempo? (padrao: sim = comportamento antigo) */
 function usaRelogio() {
@@ -905,7 +905,6 @@ function setUsaRelogio(v) {
   saveLocal();
   agendarSync();
 }
-const PROG_SALTO = [1, 2, 2.5, 3, 4, 5, 10];
 const PROG_SEMANAS = [2, 3, 4, 5, 6];
 const PROG_VEZES = [1, 2, 3, 4, 5, 6];
 
@@ -1024,7 +1023,6 @@ function normalizeData(d) {
   const prIn = cfIn && cfIn.progressao && typeof cfIn.progressao === "object" ? cfIn.progressao : null;
   if (prIn) {
     const sem = parseInt(prIn.semanas, 10), vez = parseInt(prIn.vezes, 10);
-    const saltoIn = num(prIn.salto);
     const tetoIn = num(prIn.tetoReps);
     out.config = { progressao: {
       semanas: PROG_SEMANAS.includes(sem) ? sem : PROG_PADRAO.semanas,
@@ -1034,7 +1032,6 @@ function normalizeData(d) {
       metrica: ["carga", "reps", "volume"].includes(prIn.metrica) ? prIn.metrica : PROG_PADRAO.metrica,
       tetoAtivo: prIn.tetoAtivo !== false,
       tetoReps: (tetoIn && tetoIn > 0) ? tetoIn : PROG_PADRAO.tetoReps,
-      salto: (saltoIn && saltoIn > 0) ? saltoIn : PROG_PADRAO.salto,
     } };
   }
   // ---- medições antropométricas (aba Corpo) ----
@@ -2343,12 +2340,10 @@ function exCard(ex) {
   }
   if (stag) {
     const w = el("div", { class: "load-warn" });
-    const saltoKg = Number(progConfig().salto) > 0 ? Number(progConfig().salto) : PROG_PADRAO.salto;
     const pesoBase = (stag.peso != null ? stag.peso : (stag.pesoMax != null ? stag.pesoMax : null));
-    const prox = pesoBase != null ? Math.round((pesoBase + saltoKg) * 100) / 100 : null;
     w.innerHTML = `<span aria-hidden="true">⚠</span><div><b>${stag.teto ? "Hora de subir a carga." : "Considere aumentar."}</b>
       ${stag.teto ? `${stagResumo(stag)}.` : `Sem progresso há ${stag.dias} dias (${stagResumo(stag)} desde ${fmtBR(stag.desde)} · ${stag.registros} registros).`}
-      ${prox != null ? `<br><span class="tiny">Sugestão: <b>${pesoBase} → ${prox} kg</b> (+${String(saltoKg).replace(".", ",")} kg)</span>` : ""}</div>`;
+      ${pesoBase != null ? `<br><span class="tiny">Aumente conforme o incremento da máquina / anilhas.</span>` : ""}</div>`;
     body.appendChild(w);
   }
   // cabeçalho
@@ -3312,10 +3307,6 @@ function editorProgressao(opts) {
           <button type="button" data-modo="E" class="${c.modo === "E" ? "on" : ""}">Os dois (E)</button>
           <button type="button" data-modo="OU" class="${c.modo === "OU" ? "on" : ""}">Qualquer um (OU)</button>
         </div>
-      </div>
-      <div class="pfcell full"><span class="lb">Passo de avanço da carga (kg)</span>
-        <select id="${pfx}-salto" aria-label="Passo de avanço da carga">${PROG_SALTO.map(v => `<option value="${v}"${Number(v) === Number(c.salto || PROG_PADRAO.salto) ? " selected" : ""}>+${String(v).replace(".", ",")} kg</option>`).join("")}</select>
-        <div class="tiny" style="margin-top:4px">Quanto somar no peso quando o app sugerir aumentar a carga.</div>
       </div>
       <div class="pfcell full"><span class="lb">Teto de repetições</span>
         <label class="sw" style="display:flex;align-items:center;gap:9px;cursor:pointer;margin-top:2px">
@@ -5157,15 +5148,19 @@ function renderFichas(v) {
     const at = $("#fp-ativo", cfg);
     setProgConfig({
       ativo: !!(at && at.checked),
-      semanas: parseInt($("#fp-semanas", cfg).value, 10) || PROG_PADRAO.semanas,
-      vezes: parseInt($("#fp-vezes", cfg).value, 10) || PROG_PADRAO.vezes,
+      // ?? em vez de || : garante que o valor lido do select seja respeitado
+      semanas: (parseInt($("#fp-semanas", cfg).value, 10) || PROG_PADRAO.semanas),
+      vezes: (parseInt($("#fp-vezes", cfg).value, 10) || PROG_PADRAO.vezes),
       modo: cfg.dataset.progModo === "OU" ? "OU" : "E",
       metrica: ["carga", "reps", "volume"].includes(cfg.dataset.progMetrica) ? cfg.dataset.progMetrica : "volume",
       tetoAtivo: !!(($("#fp-teto-ativo", cfg) || {}).checked),
       tetoReps: parseInt((($("#fp-teto-reps", cfg) || {}).value), 10) || PROG_PADRAO.tetoReps,
-      salto: parseFloat((($("#fp-salto", cfg) || {}).value)) || PROG_PADRAO.salto,
     });
-    toast("Configuração de progressão salva");
+    const c = progConfig();
+    toast(`Salvo: ${c.vezes} execuções e ${c.semanas} semanas · ${c.modo === "OU" ? "qualquer um" : "os dois"}`);
+    state.dirty = true;
+    saveLocal();
+    scheduleSync(100);
     render();
   });
 
@@ -5228,7 +5223,7 @@ function renderFichas(v) {
   bImp.addEventListener("click", importBackup);
   acct.appendChild(bImp);
   v.appendChild(acct);
-  v.appendChild(el("p", { class: "tiny center", style: "margin:14px 0 20px" }, "Gusto v1.6.5 · dados no seu Drive"));
+  v.appendChild(el("p", { class: "tiny center", style: "margin:14px 0 20px" }, "Gusto v1.6.6 · dados no seu Drive"));
 }
 
 function renderEditor(v) {
