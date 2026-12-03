@@ -1350,7 +1350,9 @@ async function pullFromDrive() {
                      ultimaMed(local) > ultimaMed(remote);
     const editRem = assinaturaEdicao(remote), editLoc = assinaturaEdicao(local);
     const editDif = !!editRem && !!editLoc && editRem !== editLoc;
-    if (local && (locMaior || (editDif && !remMaior))) {
+    // Se as fichas/config divergem e o Drive NÃO tem mais treino/medição, o local é a
+    // versão mais recente (foi ele que o usuário acabou de editar neste aparelho).
+    if (local && (locMaior || editDif)) {
       // local tem dados que o Drive não tem (treino/medição feita offline) → envia
       toast("Enviando dados locais para o Drive…");
       await doSync();
@@ -1807,16 +1809,20 @@ function startSession(treinoId) {
     duracaoMin: null,
     exercicios: t.exercicios.map(ex => {
       const last = lastSeriesFor(ex.id);
+      // herda as marcações da FICHA (senao voltam ao padrão a cada treino)
+      const herda = {};
+      if (ex.rotacao === false) herda.rotacao = false;
+      if (ex.semPeso) herda.semPeso = true;
       if (ex.tipo === "cardio") {
         return { exercicioId: ex.id, nome: ex.nome, tipo: "cardio", repsAlvo: ex.reps, concluido: false, obs: "",
-          series: blankCardioSeries(ex.series, last), lastData: last ? last.data : null };
+          series: blankCardioSeries(ex.series, last), lastData: last ? last.data : null, ...herda };
       }
       const series = [];
       for (let i = 0; i < ex.series; i++) {
         const prev = last && last.series[i];
         series.push({ peso: prev && prev.peso != null ? String(prev.peso) : "", reps: ex.tipo === "reps" ? "" : "", prev: prev ? prev.peso : null });
       }
-      return { exercicioId: ex.id, nome: ex.nome, tipo: ex.tipo, repsAlvo: ex.reps, concluido: false, obs: "", series, lastData: last ? last.data : null };
+      return { exercicioId: ex.id, nome: ex.nome, tipo: ex.tipo, repsAlvo: ex.reps, concluido: false, obs: "", series, lastData: last ? last.data : null, ...herda };
     }),
   };
   state.openEx = {};
@@ -5258,7 +5264,7 @@ function renderFichas(v) {
   bImp.addEventListener("click", importBackup);
   acct.appendChild(bImp);
   v.appendChild(acct);
-  v.appendChild(el("p", { class: "tiny center", style: "margin:14px 0 20px" }, "Gusto v1.65 · dados no seu Drive"));
+  v.appendChild(el("p", { class: "tiny center", style: "margin:14px 0 20px" }, "Gusto v1.66 · dados no seu Drive"));
 }
 
 function renderEditor(v) {
@@ -5277,7 +5283,8 @@ function renderEditor(v) {
   rotChk.addEventListener("change", () => {
     if (rotChk.checked) delete t.rotacao;
     else t.rotacao = false;
-    saveLocal(); scheduleSync();
+    state.dirty = true; saveLocal(); scheduleSync(150);
+    toast(rotChk.checked ? "Ficha volta para a rotatividade" : "Ficha fora da rotatividade");
   });
   const rotTxt = el("span");
   rotTxt.innerHTML = `<b>Entra na rotatividade A → B → C → D</b><span class="tiny">Desmarque para fichas diárias (ex.: assoalho pélvico). Ela não aparece como “próximo treino”, não conta no progresso nem entra no cálculo de carga — mas continua disponível para abrir quando quiser.</span>`;
@@ -5360,7 +5367,7 @@ function renderEditor(v) {
     rotChk.addEventListener("change", () => {
       if (rotChk.checked) delete ex.rotacao;
       else ex.rotacao = false;
-      saveLocal(); scheduleSync(); render();
+      state.dirty = true; saveLocal(); scheduleSync(150); render();
     });
     const rotTxt = el("span");
     rotTxt.innerHTML = `<b>Entra na rotatividade</b><span class="tiny">Desmarque para exercícios diários (ex.: assoalho pélvico): não contam como série a fazer nem entram na contagem e no cálculo de progresso.</span>`;
