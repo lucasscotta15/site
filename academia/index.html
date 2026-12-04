@@ -911,6 +911,15 @@ const PROG_VEZES = [1, 2, 3, 4, 5, 6];
 /** o exercício é medido SEM peso? (prancha isométrica, peso corporal, alongamento) */
 function exSemPeso(ex) { return !!(ex && ex.semPeso); }
 
+/** lê a meta de repetições da ficha: "8 a 12" -> {min:8, max:12}; "12" -> {min:12, max:12} */
+function metaReps(txt) {
+  const s = String(txt || "");
+  const nums = (s.match(/\d+/g) || []).map(Number).filter(n => n > 0);
+  if (!nums.length) return null;
+  if (nums.length === 1) return { min: nums[0], max: nums[0] };
+  return { min: Math.min(nums[0], nums[1]), max: Math.max(nums[0], nums[1]) };
+}
+
 function progConfig() {
   const c = state.data && state.data.config && state.data.config.progressao;
   return Object.assign({}, PROG_PADRAO, c || {});
@@ -1570,8 +1579,11 @@ function loadStagnation(exId, atRef) {
     else chave = melhorVolume != null ? melhorVolume : pesoMax;   // volume = peso × reps da mesma série
     // no exercício por TEMPO, a progressão é o tempo: compara segundos
     if (ex.tipo === "tempo") chave = repsMax != null ? repsMax : chave;
+    // menor repetição entre as séries válidas (para exigir o mínimo em TODAS)
+    const repsTodas = validas.map(v => num(v.reps)).filter(v => v != null);
+    const seriesMin = repsTodas.length ? Math.min(...repsTodas) : null;
     pts.push({ data: s.data, chave, peso: melhorPeso, pesoMax, reps: repsMax,
-             volume: melhorVolume });
+             volume: melhorVolume, seriesMin, exercicio: ex });
   }
   if (pts.length < cfg.vezes) return null;
   // ordena e faz um ponto por dia (mantém o melhor do dia)
@@ -1590,19 +1602,32 @@ function loadStagnation(exId, atRef) {
   let dispara = cfg.modo === "OU" ? (atingiuVezes || atingiuSemanas) : (atingiuVezes && atingiuSemanas);
 
   // ---- teto de repetições ----
-  // Se o peso está congelado e as repetições já atingiram o teto em todas as sessões
-  // da sequência, "volume" deixaria de subir sem mudar carga. Nesse caso o sinal é
-  // trocar o peso, e o aviso dispara mesmo com o volume estabilizado.
-  let teto = false;
+  // REGRA CORRETA: só pede para subir a carga quando o MINIMO da meta foi cumprido
+  // em TODAS as séries das sessões da sequência. Antes olhava só o teto fixo (12),
+  // então quem tinha meta "8 a 12" e fazia 6 recebia o aviso errado.
+  let teto = false, metaMin = null, metaMax = null;
   if (tetoOn && ultimo.reps != null) {
     const seq = serie.slice(inicioSeq);
-    const todasNoTeto = seq.length >= 2 && seq.every(p => p.reps != null && p.reps >= tetoReps);
-    if (todasNoTeto) { teto = true; dispara = true; }
+    // meta da ficha (do exercício mais recente que o registrou)
+    const exUltimo = (ultimo.exercicio || null);
+    const meta = metaReps(exUltimo && exUltimo.repsAlvo) || { min: tetoReps, max: tetoReps };
+    metaMin = meta.min; metaMax = meta.max;
+    // todas as séries das sessões atingiram pelo menos o mínimo?
+    const minimoOk = seq.every(p =>
+      p.reps != null && p.reps >= metaMin &&
+      (p.seriesMin == null || p.seriesMin >= metaMin)
+    );
+    const noTeto = seq.every(p => p.reps != null && p.reps >= metaMax);
+    // mínimo atingido em todas as séries, em pelo menos 2 sessões -> sugere subir a carga
+    // mínimo atingido em todas as séries, em pelo menos 2 sessões -> sugere subir a carga
+    if (seq.length >= 2 && minimoOk) { teto = true; dispara = true; }
+    // mostrou a meta para o aviso mesmo quando não disparou
+    if (!teto && seq.length >= 1) { metaMin = meta.min; metaMax = meta.max; }
   }
   if (!dispara) return null;
   return { dias, peso: ultimo.peso, reps: ultimo.reps, volume: ultimo.volume != null ? ultimo.volume : null,
            metric: modoProg, desde: serie[inicioSeq].data, ate: ultimo.data,
-           teto, tetoReps,
+           teto, tetoReps, metaMin, metaMax, seriesMin: ultimo.seriesMin,
            registros, semanas: cfg.semanas, vezesCfg: cfg.vezes, modo: cfg.modo };
 }
 
@@ -1969,6 +1994,7 @@ function iniciarTreino() {
 function iniciarTreinoAgora() {
   const s = state.sessao;
   if (!s) return;
+  desbloquearAudio();            // gesto do usuário: libera o som no iOS
   s.horaInicio = new Date().toISOString();
   saveSessaoRascunho();
   state.cronometroExterno = null;
@@ -2028,6 +2054,21 @@ function restState() {
   // primeiro uso: puxa o tempo personalizado salvo (ou o padrao)
   if (state.rest.dur == null) state.rest.dur = restDurSalvo();
   return state.rest;
+}
+
+/** iOS só libera áudio depois de um gesto do usuário.
+ *  Chamamos isto no primeiro toque para não falhar no fim do descanso. */
+function desbloquearAudio() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!state.audioCtx) state.audioCtx = new AC();
+    if (state.audioCtx.state === "suspended") state.audioCtx.resume();
+    // buffer mudo de 1 amostra: marca o contexto como "tocado"
+    const b = state.audioCtx.createBuffer(1, 1, 22050);
+    const s = state.audioCtx.createBufferSource();
+    s.buffer = b; s.connect(state.audioCtx.destination); s.start(0);
+  } catch (e) {}
 }
 
 /** toca o som de fim de descanso (WebAudio — não depende de arquivo externo) */
@@ -2109,6 +2150,7 @@ function restFormatar(seg) {
 }
 
 function restPlay() {
+  desbloquearAudio();            // gesto do usuário: libera o som no iOS
   const r = restState();
   if (r.rodando) { restPausar(); return; }
   r.fim = Date.now() + r.dur * 1000;
@@ -2141,10 +2183,11 @@ function restTick() {
   const r = restState();
   if (r.tick) clearInterval(r.tick);
   r.tick = setInterval(() => {
-    const seg = restRestante();
+    if (!r.rodando) { clearInterval(r.tick); r.tick = null; return; }
+    const seg = restRestante();       // sempre pelo relogio, nunca somando ticks
     if (seg <= 0) { restFinalizar(false); return; }
     paintRest();
-  }, 250);
+  }, 200);
   // enquanto o descanso roda, pede ao sistema para não apagar a tela
   restManterAcordado(true);
 }
@@ -2155,6 +2198,7 @@ function restFinalizar(atrasado, segAtraso) {
   r.rodando = false;
   if (r.tick) { clearInterval(r.tick); r.tick = null; }
   tocaSomDescanso();
+  try { if (navigator.vibrate) navigator.vibrate([300, 120, 300]); } catch (e) {}
   mostrarAlertaDescanso(r.dur, atrasado ? segAtraso : null);
   toast(atrasado
     ? "⏰ Descanso venceu enquanto o app estava fora"
@@ -2181,6 +2225,8 @@ async function restManterAcordado(ligar) {
 function restChecarAoVoltar() {
   const r = restState();
   if (!r.rodando) return;
+  // a aba pode ter dormido: religa o tick para o numero voltar a andar
+  if (r.rodando && !r.tick) restTick();
   const seg = restRestante();
   if (seg > 0) { restManterAcordado(true); paintRest(); return; }
   // venceu enquanto estava fora: quanto tempo passou?
@@ -2685,7 +2731,12 @@ function stagResumo(stag) {
     if (stag.tempo) return `mesmo tempo (${stag.reps} s)`;
     return `mesmas repetições (${stag.reps})`;
   }
-  if (stag.teto) return `${stag.peso} kg já em ${stag.reps} reps (teto de ${stag.tetoReps}) — hora de subir a carga`;
+  if (stag.teto) {
+    const faixa = (stag.metaMin != null && stag.metaMax != null && stag.metaMin !== stag.metaMax)
+      ? `${stag.metaMin} a ${stag.metaMax}`
+      : String(stag.metaMax != null ? stag.metaMax : stag.tetoReps);
+    return `${stag.peso} kg com ${stag.seriesMin != null ? stag.seriesMin : stag.reps} reps em todas as séries (meta ${faixa}) — hora de subir a carga`;
+  }
   const m = stag.metric || "volume";
   if (m === "carga") return `mesmo peso (${stag.peso} kg)`;
   if (m === "reps") return `mesmas repetições (${stag.reps ?? stag.peso} reps${stag.peso ? " · " + stag.peso + " kg" : ""})`;
@@ -5264,7 +5315,7 @@ function renderFichas(v) {
   bImp.addEventListener("click", importBackup);
   acct.appendChild(bImp);
   v.appendChild(acct);
-  v.appendChild(el("p", { class: "tiny center", style: "margin:14px 0 20px" }, "Gusto v1.66 · dados no seu Drive"));
+  v.appendChild(el("p", { class: "tiny center", style: "margin:14px 0 20px" }, "Gusto v1.67 · dados no seu Drive"));
 }
 
 function renderEditor(v) {
@@ -5526,39 +5577,14 @@ if ("serviceWorker" in navigator) {
 }
 
 /* ============================================================
-   Notificação do timer (descanso em segundo plano)
-   O JS da aba congela ao trocar de app; o SW entrega a notificação.
+   Aviso do timer — SOMENTE dentro do app
+   As notificações do sistema foram REMOVIDAS: no iPhone (iOS Safari/PWA)
+   elas não são entregues com o app em segundo plano, então davam falsa
+   sensação de alarme. Agora o descanso toca o som e mostra o banner do
+   app; ao voltar para a aba, restChecarAoVoltar avisa quanto passou.
    ============================================================ */
-async function notificarSuportado() {
-  if (!("Notification" in window) || !("serviceWorker" in navigator)) return false;
-  if (Notification.permission === "granted") return true;
-  if (Notification.permission === "denied") return false;
-  try {
-    const p = await Notification.requestPermission();
-    return p === "granted";
-  } catch (e) { return false; }
-}
-
-/** pede ao SW para agendar o aviso de fim de descanso */
-async function agendarNotificacaoDescanso(quando, dur) {
-  try {
-    const ok = await notificarSuportado();
-    if (!ok) return false;
-    const reg = await navigator.serviceWorker.ready;
-    if (reg && reg.active) reg.active.postMessage({ type: "rest-agendar", quando, dur });
-    return true;
-  } catch (e) { return false; }
-}
-
-/** cancela o aviso (pausa, zerar ou toque em silenciar) */
-function cancelarNotificacaoDescanso() {
-  try {
-    if (!("serviceWorker" in navigator)) return;
-    navigator.serviceWorker.ready.then(reg => {
-      if (reg && reg.active) reg.active.postMessage({ type: "rest-cancelar" });
-    }).catch(() => {});
-  } catch (e) {}
-}
+function agendarNotificacaoDescanso() { return false; }
+function cancelarNotificacaoDescanso() {}
 
 /* ============================================================
    Boot
