@@ -1601,28 +1601,26 @@ function loadStagnation(exId, atRef) {
   const atingiuSemanas = dias >= minimoDias;
   let dispara = cfg.modo === "OU" ? (atingiuVezes || atingiuSemanas) : (atingiuVezes && atingiuSemanas);
 
-  // ---- teto de repetições ----
-  // REGRA CORRETA: só pede para subir a carga quando o MINIMO da meta foi cumprido
-  // em TODAS as séries das sessões da sequência. Antes olhava só o teto fixo (12),
-  // então quem tinha meta "8 a 12" e fazia 6 recebia o aviso errado.
+  // ---- REGRA DE PROGRESSÃO (definida por Lucas em 04/12/2026) ----
+  // A progressão é decidida pela META DE REPETIÇÕES da ficha, não pela métrica
+  // (Carga/Reps/Volume). O ciclo é:
+  //   1) subir as repetições até bater o TETO da meta em TODAS as séries;
+  //   2) só então sugerir mais CARGA — e o ciclo recomeça no mínimo da faixa.
+  // Enquanto as repetições não baterem o teto em todas as séries, o progresso é
+  // fazer mais reps, mesmo que o volume já tenha subido.
   let teto = false, metaMin = null, metaMax = null;
   if (tetoOn && ultimo.reps != null) {
     const seq = serie.slice(inicioSeq);
-    // meta da ficha (do exercício mais recente que o registrou)
+    // meta da ficha ("8 a 12" -> {min:8, max:12}); sem meta, usa o teto configurado
     const exUltimo = (ultimo.exercicio || null);
     const meta = metaReps(exUltimo && exUltimo.repsAlvo) || { min: tetoReps, max: tetoReps };
     metaMin = meta.min; metaMax = meta.max;
-    // todas as séries das sessões atingiram pelo menos o mínimo?
-    const minimoOk = seq.every(p =>
-      p.reps != null && p.reps >= metaMin &&
-      (p.seriesMin == null || p.seriesMin >= metaMin)
+    // TODAS as séries das sessões da sequência bateram o TETO da meta?
+    const tetoOk = seq.every(p =>
+      p.reps != null && p.reps >= metaMax &&
+      (p.seriesMin == null || p.seriesMin >= metaMax)
     );
-    const noTeto = seq.every(p => p.reps != null && p.reps >= metaMax);
-    // mínimo atingido em todas as séries, em pelo menos 2 sessões -> sugere subir a carga
-    // mínimo atingido em todas as séries, em pelo menos 2 sessões -> sugere subir a carga
-    if (seq.length >= 2 && minimoOk) { teto = true; dispara = true; }
-    // mostrou a meta para o aviso mesmo quando não disparou
-    if (!teto && seq.length >= 1) { metaMin = meta.min; metaMax = meta.max; }
+    if (seq.length >= 2 && tetoOk) { teto = true; dispara = true; }
   }
   if (!dispara) return null;
   return { dias, peso: ultimo.peso, reps: ultimo.reps, volume: ultimo.volume != null ? ultimo.volume : null,
@@ -2735,7 +2733,7 @@ function stagResumo(stag) {
     const faixa = (stag.metaMin != null && stag.metaMax != null && stag.metaMin !== stag.metaMax)
       ? `${stag.metaMin} a ${stag.metaMax}`
       : String(stag.metaMax != null ? stag.metaMax : stag.tetoReps);
-    return `${stag.peso} kg com ${stag.seriesMin != null ? stag.seriesMin : stag.reps} reps em todas as séries (meta ${faixa}) — hora de subir a carga`;
+    return `${stag.peso} kg já em ${stag.seriesMin != null ? stag.seriesMin : stag.reps} reps em todas as séries (meta ${faixa}) — hora de subir a carga`;
   }
   const m = stag.metric || "volume";
   if (m === "carga") return `mesmo peso (${stag.peso} kg)`;
@@ -5315,7 +5313,7 @@ function renderFichas(v) {
   bImp.addEventListener("click", importBackup);
   acct.appendChild(bImp);
   v.appendChild(acct);
-  v.appendChild(el("p", { class: "tiny center", style: "margin:14px 0 20px" }, "Gusto v1.67 · dados no seu Drive"));
+  v.appendChild(el("p", { class: "tiny center", style: "margin:14px 0 20px" }, "Gusto v1.68 · dados no seu Drive"));
 }
 
 function renderEditor(v) {
