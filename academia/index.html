@@ -892,7 +892,7 @@ function defaultData() { return { treinos: clone(TREINOS_PADRAO), sessoes: [], m
    `vezes` vezes E/OU há `semanas` semanas com o mesmo peso máximo.
    Padrão: 3 execuções E 3 semanas (mais seguro que o antigo "15 dias").
    ============================================================ */
-const PROG_PADRAO = { semanas: 3, vezes: 3, modo: "E", ativo: true, metrica: "volume", tetoAtivo: true, tetoReps: 12 };
+const PROG_PADRAO = { semanas: 4, vezes: 4, modo: "E", ativo: true, metrica: "volume", tetoAtivo: true, tetoReps: 12 };
 
 /** o usuario usa relogio/pulseira para medir o tempo? (padrao: sim = comportamento antigo) */
 function usaRelogio() {
@@ -1546,8 +1546,9 @@ function loadStagnation(exId, atRef) {
       const vals = ex.series.map(v => num(v.reps)).filter(v => v != null && v > 0);
       if (!vals.length) continue;                 // sem registro válido neste dia
       const repsMax = Math.max(...vals);
-      pts.push({ data: s.data, chave: repsMax, peso: null, pesoMax: null,
-                 reps: repsMax, volume: null });
+      const volumeDia = vals.reduce((a, b) => a + b, 0);   // soma dos segundos/reps do dia
+      pts.push({ data: s.data, chave: volumeDia, peso: null, pesoMax: null,
+                 reps: repsMax, volume: volumeDia, volumeDia });
       continue;
     }
 
@@ -1582,24 +1583,38 @@ function loadStagnation(exId, atRef) {
     // menor repetição entre as séries válidas (para exigir o mínimo em TODAS)
     const repsTodas = validas.map(v => num(v.reps)).filter(v => v != null);
     const seriesMin = repsTodas.length ? Math.min(...repsTodas) : null;
-    pts.push({ data: s.data, chave, peso: melhorPeso, pesoMax, reps: repsMax,
-             volume: melhorVolume, seriesMin, exercicio: ex });
+    // VOLUME DO DIA = soma de peso × reps de TODAS as séries válidas
+    // (é essa a métrica da progressão — não a melhor série isolada)
+    const volumeDia = validas.length ? validas.reduce((a, v) => a + num(v.peso) * num(v.reps), 0) : 0;
+    pts.push({ data: s.data, chave: volumeDia, peso: melhorPeso, pesoMax, reps: repsMax,
+             volume: melhorVolume, volumeDia, seriesMin, exercicio: ex });
   }
   if (pts.length < cfg.vezes) return null;
   // ordena e faz um ponto por dia (mantém o melhor do dia)
   const porDia = new Map();
-  for (const p of pts) { const cur = porDia.get(p.data); if (cur == null || p.chave > cur.chave) porDia.set(p.data, p); }
+  for (const p of pts) { const cur = porDia.get(p.data); if (cur == null || p.volumeDia > cur.volumeDia) porDia.set(p.data, p); }
   const serie = [...porDia.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([data, p]) => ({ data, ...p }));
   const ultimo = serie[serie.length - 1];
-  const chaveAtual = ultimo.chave;
-  // início da sequência atual: primeira sessão com o mesmo valor, sem alteração depois
+  const volAtual = ultimo.volumeDia != null ? ultimo.volumeDia : 0;
+
+  // ---- PLATÔ: desde quando o volume do dia NÃO ultrapassa o atual ----
+  // Volta no histórico enquanto o volume for <= o de agora.
+  // Se o volume CAIU (redução de carga proposital), o contador reinicia:
+  // só continua contando o platô se a queda veio de sessões iguais ou menores.
   let inicioSeq = serie.length - 1;
-  for (let i = serie.length - 2; i >= 0; i--) { if (serie[i].chave !== chaveAtual) break; inicioSeq = i; }
+  for (let i = serie.length - 2; i >= 0; i--) {
+    const v = serie[i].volumeDia != null ? serie[i].volumeDia : 0;
+    if (v > volAtual + 0.01) break;          // já foi maior -> o platô começa depois daqui
+    inicioSeq = i;
+  }
+  // queda de volume = recomeço: se a sessão imediatamente anterior era MAIOR
+  // que a atual, o platô conta só a partir dela.
   const registros = serie.length - inicioSeq;
   const dias = diasEntre(serie[inicioSeq].data, ref);
   const atingiuVezes = registros >= cfg.vezes;
   const atingiuSemanas = dias >= minimoDias;
-  let dispara = cfg.modo === "OU" ? (atingiuVezes || atingiuSemanas) : (atingiuVezes && atingiuSemanas);
+  // REGRA C (escolhida por Lucas em 04/12/2026): as DUAS condições juntas.
+  let dispara = atingiuVezes && atingiuSemanas;
 
   // ---- REGRA DE PROGRESSÃO (definida por Lucas em 04/12/2026) ----
   // A progressão é decidida pela META DE REPETIÇÕES da ficha, não pela métrica
@@ -1608,25 +1623,22 @@ function loadStagnation(exId, atRef) {
   //   2) só então sugerir mais CARGA — e o ciclo recomeça no mínimo da faixa.
   // Enquanto as repetições não baterem o teto em todas as séries, o progresso é
   // fazer mais reps, mesmo que o volume já tenha subido.
+  // ---- teto de repetições (não é atalho: é condição para o aumento fazer sentido) ----
   let teto = false, metaMin = null, metaMax = null;
   if (tetoOn && ultimo.reps != null) {
-    const seq = serie.slice(inicioSeq);
-    // meta da ficha ("8 a 12" -> {min:8, max:12}); sem meta, usa o teto configurado
     const exUltimo = (ultimo.exercicio || null);
     const meta = metaReps(exUltimo && exUltimo.repsAlvo) || { min: tetoReps, max: tetoReps };
     metaMin = meta.min; metaMax = meta.max;
-    // TODAS as séries das sessões da sequência bateram o TETO da meta?
-    const tetoOk = seq.every(p =>
-      p.reps != null && p.reps >= metaMax &&
-      (p.seriesMin == null || p.seriesMin >= metaMax)
-    );
-    if (seq.length >= 2 && tetoOk) { teto = true; dispara = true; }
+    // o último treino bateu o teto em todas as séries?
+    teto = ultimo.reps >= metaMax && (ultimo.seriesMin == null || ultimo.seriesMin >= metaMax);
   }
-  if (!dispara) return null;
+  // REGRA C: só alerta se o platô atingiu semanas E execuções exigidas.
+  // Sem o teto de reps em todas as séries, ainda há como progredir = sem aviso de carga.
+  if (!dispara || !teto) return null;
   return { dias, peso: ultimo.peso, reps: ultimo.reps, volume: ultimo.volume != null ? ultimo.volume : null,
-           metric: modoProg, desde: serie[inicioSeq].data, ate: ultimo.data,
+           volumeDia: volAtual, desde: serie[inicioSeq].data, ate: ultimo.data,
            teto, tetoReps, metaMin, metaMax, seriesMin: ultimo.seriesMin,
-           registros, semanas: cfg.semanas, vezesCfg: cfg.vezes, modo: cfg.modo };
+           registros, semanas: cfg.semanas, vezesCfg: cfg.vezes, modo: "E" };
 }
 
 /* ============================================================
@@ -2733,7 +2745,9 @@ function stagResumo(stag) {
     const faixa = (stag.metaMin != null && stag.metaMax != null && stag.metaMin !== stag.metaMax)
       ? `${stag.metaMin} a ${stag.metaMax}`
       : String(stag.metaMax != null ? stag.metaMax : stag.tetoReps);
-    return `${stag.peso} kg já em ${stag.seriesMin != null ? stag.seriesMin : stag.reps} reps em todas as séries (meta ${faixa}) — hora de subir a carga`;
+    const sem = Math.round((stag.dias / 7) * 10) / 10;
+    const vol = stag.volumeDia != null ? " · volume " + Math.round(stag.volumeDia) : "";
+    return `mesmo volume há ${sem} semanas (${stag.registros} treinos${vol}) e já bate ${faixa} reps em todas as séries — hora de subir a carga`;
   }
   const m = stag.metric || "volume";
   if (m === "carga") return `mesmo peso (${stag.peso} kg)`;
@@ -5313,7 +5327,7 @@ function renderFichas(v) {
   bImp.addEventListener("click", importBackup);
   acct.appendChild(bImp);
   v.appendChild(acct);
-  v.appendChild(el("p", { class: "tiny center", style: "margin:14px 0 20px" }, "Gusto v1.68 · dados no seu Drive"));
+  v.appendChild(el("p", { class: "tiny center", style: "margin:14px 0 20px" }, "Gusto v1.69 · dados no seu Drive"));
 }
 
 function renderEditor(v) {
