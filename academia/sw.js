@@ -1,5 +1,5 @@
 /* Gusto PWA — service worker */
-const CACHE = "academia-v52";
+const CACHE = "academia-v53";
 const ASSETS = ["./", "./index.html", "./manifest.json", "./icon.svg", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", (e) => {

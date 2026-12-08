@@ -1597,18 +1597,19 @@ function loadStagnation(exId, atRef) {
   const ultimo = serie[serie.length - 1];
   const volAtual = ultimo.volumeDia != null ? ultimo.volumeDia : 0;
 
-  // ---- PLATÔ: desde quando o volume do dia NÃO ultrapassa o atual ----
-  // Volta no histórico enquanto o volume for <= o de agora.
-  // Se o volume CAIU (redução de carga proposital), o contador reinicia:
-  // só continua contando o platô se a queda veio de sessões iguais ou menores.
+  // ---- PLATÔ: desde quando o volume do dia está IGUAL ao atual ----
+  // Volta no histórico enquanto o volume for IGUAL ao de agora; para na primeira
+  // sessão em que o volume MUDOU — para cima ou para baixo.
+  // Antes comparava só "> atual": quem subia de 360 para 576 nunca achava uma
+  // sessão maior e a busca voltava até a primeira do histórico, acusando platô de
+  // 5,7 semanas logo depois de um recorde. Mudança de volume (nos dois sentidos)
+  // reinicia o contador.
   let inicioSeq = serie.length - 1;
   for (let i = serie.length - 2; i >= 0; i--) {
     const v = serie[i].volumeDia != null ? serie[i].volumeDia : 0;
-    if (v > volAtual + 0.01) break;          // já foi maior -> o platô começa depois daqui
+    if (Math.abs(v - volAtual) > 0.01) break;   // mudou (subiu ou caiu) -> platô começa depois daqui
     inicioSeq = i;
   }
-  // queda de volume = recomeço: se a sessão imediatamente anterior era MAIOR
-  // que a atual, o platô conta só a partir dela.
   const registros = serie.length - inicioSeq;
   const dias = diasEntre(serie[inicioSeq].data, ref);
   const atingiuVezes = registros >= cfg.vezes;
@@ -5327,7 +5328,7 @@ function renderFichas(v) {
   bImp.addEventListener("click", importBackup);
   acct.appendChild(bImp);
   v.appendChild(acct);
-  v.appendChild(el("p", { class: "tiny center", style: "margin:14px 0 20px" }, "Gusto v1.69 · dados no seu Drive"));
+  v.appendChild(el("p", { class: "tiny center", style: "margin:14px 0 20px" }, "Gusto v1.70 · dados no seu Drive"));
 }
 
 function renderEditor(v) {
